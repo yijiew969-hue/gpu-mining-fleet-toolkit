@@ -143,7 +143,7 @@ linux-image-toolkit/
 | `C:\Users\<Win用户>\Desktop\miner-fleet\` | 矿机集群工具集 **git 仓库**（docs\故障排查清单.md、Xid错误对照.md、miners\ 约定） |
 | `C:\Users\<Win用户>\`（桌面用户目录） | 历史补丁/运维脚本：`img_patch_full.py` `fix_image_upload.py` `fix_symlink2.py` `select_debs.py` `download_debs.py` `embed_debs.py` `verify_debs.py` `deb_plan.json` `debs\`(42 deb) `imgtool-timefix` `deploy_netconsole.py` `netconsole_listener.py` `netconsole\` `flash_range.py` `verify_flash.py` `fix_usb_grub.py` `pm2192.bin` 等（详见《矿机镜像与监控系统说明》§七） |
 | `C:\Users\<Win用户>\AppData\Local\hermes\scripts\` | Hermes 侧自动化：`miner_failover.py`（矿池自动切换阶梯）、`fleet_alert.py`（静默巡检告警）+ 各自 state.json |
-| **GitHub** | **`https://github.com/yijiew969-hue/linux-image-toolkit`**（2026-12-24 上传，public）：工具夹整套的脱敏镜像。**脱敏全经 git clean filter**（本地工作区保留真值，克隆/下载得到占位符版）：米家令牌在库外（mienergy/session.json）、钱包地址→`<PRL钱包>`、SSH 账密→`<SSH用户>`、Win 路径→`<Win用户>`、内网 IP→`<IP>`、MAC→`<MAC>`、矿机主机名→`<矿机N>`/`<Win主机>`；`drivers/*.run`（442MB>GitHub 单文件限制）与 logs/备份/归档/target 不进库；`docs/` 内含本文与《矿机镜像与监控系统说明》副本 |
+| **GitHub** | **`https://github.com/yijiew969-hue/linux-image-toolkit`**（2026-12-24 上传，public）：工具夹整套的脱敏镜像。**脱敏全经 git clean filter**（本地工作区保留真值，克隆/下载得到占位符版）：米家令牌在库外（mienergy/session.json）、钱包地址→`<PRL钱包>`、SSH 账密→`<SSH用户>`、Win 路径→`<Win用户>`、内网 IP→`<IP>`、MAC→`<MAC>`、矿机主机名→`<矿机N>`/`<Win主机>`、美国 VPS 地址→`<VPS>`；`drivers/*.run`（442MB>GitHub 单文件限制）与 logs/备份/归档/target 不进库；`docs/` 内含本文与《矿机镜像与监控系统说明》副本 |
 | `C:\Users\<Win用户>\Desktop\项目文档` | junction → 百度同步盘 `项目文档\`（跨设备同步） |
 | skill `gpu-mining-fleet-monitoring` | 全部操作规程与踩坑（含 `references\fleet-baseline-2026-12.md`、`scripts\mijia_plug_cold_revive.py`） |
 
@@ -410,7 +410,7 @@ python minermon.py --selftest
 - 池：**prl-us.kryptex.network:8048（SSL）**，worker = `钱包.$(hostname)`；母盘 DEFAULT_WALLET = <矿机1> 的 <PRL钱包>（全名看矿机 `/opt/miner/start.sh`）。
 - **prl-hk 从矿机房完全不通**（用户定死口径「都改成 us」）；判别：矿工日志 `TLS handshake … timed out` + 池 API worker offline + `openssl s_client` 对 hk 全卡 Connecting。**从 Windows 测 prl-hk 是通的（本机有代理），不能拿 Windows 结果代表矿机**。
 - 算力基线（判「掉了」要比同档位历史值）：3070M 八卡 470-560 TH/s；<矿机6> 五卡≈323 / 四卡≈238；5060Ti 单卡 offset+150≈97-101 TH/s、fixed 2400≈87；5050≈53；4080S≈219-232。**基线必须跟着 OC 改动更新**，否则把调优后的正常值当故障。
-- 挖矿流量走美国 VPS（95.169.15.9）出口是矿队铁律（krig/peakminer 两条路无例外；验证看路由器 conntrack）。
+- 挖矿流量走美国 VPS（<VPS>）出口是矿队铁律（krig/peakminer 两条路无例外；验证看路由器 conntrack）。
 
 ---
 
@@ -455,5 +455,5 @@ python minermon.py --selftest
 | 2026-12-24 | 初版：整理 linux-image-toolkit 全流程交接（镜像定制 / 上机自动汇报 / 监控软件运作 / 矿队快照 / 排查速查）；同步更新 _INDEX.md 与《矿机运行状态说明.md》头部收集端口径 |
 | 2026-12-24（当日二刷） | §0/§6 改为 12-24 晚实测口径：矿队漂移（<IP>=<矿机6> 4 卡、<IP> 扩到 4 卡、<IP> 无行、<矿机9> 4 卡、三台 3070 机 ~18:30 起离线 TCP22 不通）；台账快照用 fleet_status_gen.py 刷新，其 NOTES/EXPECT 同步修正 |
 | 2026-12-24（GitHub 上传） | 上传 GitHub 镜像 `yijiew969-hue/linux-image-toolkit`：钱包地址经 clean filter 脱敏为 `<PRL钱包>`（mining.py/start.sh/docs，本地工作区保留真值）；米家令牌（库外）/drivers .run（超 100MB）/日志备份归档（运行数据）不进库 |
-| 2026-12-24（四刷·二层脱敏） | GitHub 镜像全文件挂 clean filter：<SSH用户>→`<SSH用户>`、<Win用户>→`<Win用户>`、内网 IP→`<IP>`、MAC→`<MAC>`、矿机主机名→`<矿机N>`/`<Win主机>`（本地工作区仍真值，工具行为不变） |
+| 2026-12-24（四刷·二层脱敏） | GitHub 镜像全文件挂 clean filter：<SSH用户>→`<SSH用户>`、<Win用户>→`<Win用户>`、内网 IP→`<IP>`、MAC→`<MAC>`、矿机主机名→`<矿机N>`/`<Win主机>`、VPS 地址→`<VPS>`（本地工作区仍真值，工具行为不变） |
 | 2026-12-24（当晚三刷） | <矿机7>（<IP>）18:29:52 与 <矿机8>（18:29:57）一同正常关机（netconsole 遗言 + 插排「<矿机8>-12」2176→401→0W，停机 ~3h），<矿机4>（<IP>）18:43  likewise；21:26:58 上电、21:52 起来——**主交换机原口 link 闪断（直连时每 5-10 秒 down/up 一轮，NIC 双灯齐闪；改接二级交换机后 link 稳定、carrier_changes 不再增长）**。该机磁盘为 10-17 构建的 <矿机8> 镜像（SSH host key 变更、hostname/矿池 worker/name-conf 全是 <矿机8>，与 MAC .48:df/IP <IP>/面板 <矿机7> 不符）：已把 name-conf/hostnamectl//etc/hosts/worker 改回 <矿机7> 并重启 agent+minerd，矿池 worker 现为 <PRL钱包>/<矿机7>，面板 557 TH/s 8 卡、插排 1018W。**待办：<矿机8>（<IP>）上线时核对其自报身份——若也是 <矿机7> 说明两块盘对调过** |
