@@ -37,7 +37,7 @@ def validate_server_url(url: str) -> str:
     url = (url or "").strip().rstrip("/")
     if not url:
         raise ValueError(
-            f"收集端地址形如 192.168.1.100 或 192.168.1.100:{DEFAULT_PORT} "
+            f"收集端地址形如 <IP> 或 <IP>:{DEFAULT_PORT} "
             f"(Windows 上『局域网矿机监控』所在机器的 IP; "
             f"http:// 与端口均可省略, 默认 http:// + {DEFAULT_PORT})")
     if not re.match(r"^https?://", url, re.I):
@@ -45,7 +45,7 @@ def validate_server_url(url: str) -> str:
     m = _URL_RE.match(url)
     if not m or (m.group(2) and int(m.group(2)) > 65535):
         raise ValueError(
-            f"收集端地址形如 192.168.1.100 或 192.168.1.100:{DEFAULT_PORT} "
+            f"收集端地址形如 <IP> 或 <IP>:{DEFAULT_PORT} "
             f"(Windows 上『局域网矿机监控』监听的地址; "
             f"http:// 与端口均可省略, 默认 http:// + {DEFAULT_PORT})")
     if not m.group(2):

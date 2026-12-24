@@ -1,7 +1,7 @@
 //! 功率拓扑配置 (对应 powermap_ui.py 的 DEFAULT_SEED / _load_cfg / _save_cfg / _read_plugs)。
 //!
 //! 勾选名单 (checked) 是计费/合计口径的唯一真相 —— energy.rs / mijia.rs 都从这里读。
-//! 配置文件: C:/Users/14737/mienergy/powermap/config.json (与 Python 版共用同一份)。
+//! 配置文件: C:/Users/<Win用户>/mienergy/powermap/config.json (与 Python 版共用同一份)。
 use crate::config::{mi_energy_dir, powermap_cfg_path, save_json_atomic};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -21,23 +21,23 @@ pub struct PowermapCfg {
 fn default_seed() -> PowermapCfg {
     PowermapCfg {
         checked: [
-            "3070x4+big",
-            "3070-12 3900xt",
-            "3070-15",
-            "3070-1（1×4050m） 7900xtx",
+            "<矿机4>+<矿机1>",
+            "<矿机7> <矿机6>",
+            "<矿机8>",
+            "<矿机11>（1×4050m） 7900xtx",
             "7卡",
         ]
         .iter()
         .map(|s| s.to_string())
         .collect(),
         links: [
-            ["3070x4+big", "big"],
-            ["3070x4+big", "3070x4"],
-            ["3070-12 3900xt", "3070-12"],
-            ["3070-12 3900xt", "3900xt"],
-            ["3070-15", "3070-15"],
-            ["3070-3", "3070-3"],
-            ["5700g", "5700g"],
+            ["<矿机4>+<矿机1>", "<矿机1>"],
+            ["<矿机4>+<矿机1>", "<矿机4>"],
+            ["<矿机7> <矿机6>", "<矿机7>"],
+            ["<矿机7> <矿机6>", "<矿机6>"],
+            ["<矿机8>", "<矿机8>"],
+            ["<矿机3>", "<矿机3>"],
+            ["<矿机9>", "<矿机9>"],
         ]
         .iter()
         .map(|a| [a[0].to_string(), a[1].to_string()])
@@ -149,6 +149,6 @@ mod tests {
         let s = default_seed();
         assert_eq!(s.checked.len(), 5);
         assert_eq!(s.links.len(), 7);
-        assert_eq!(s.links[0], ["3070x4+big", "big"]);
+        assert_eq!(s.links[0], ["<矿机4>+<矿机1>", "<矿机1>"]);
     }
 }

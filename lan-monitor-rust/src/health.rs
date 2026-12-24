@@ -15,7 +15,7 @@ pub const FATAL_ALERT_TTL: f64 = 3600.0;
 /// 心跳超时(秒): 实时模式正常 0.2s 一次。
 pub const DEAD_SEC: f64 = 60.0;
 /// 故意从 nvidia 驱动手里摘掉的卡 (pci-stub): 体检按「已知排除」处理。
-pub const STUBBED_BDFS: [(&str, &[&str]); 1] = [("3900xt", &["08:00.0"])];
+pub const STUBBED_BDFS: [(&str, &[&str]); 1] = [("<矿机6>", &["08:00.0"])];
 
 /// 体检只看日志的最近 N 行。
 pub const HEALTH_TAIL_LINES: usize = 300;
@@ -676,7 +676,7 @@ gpu-install.log)",
                         fmt_hs(pv.hs_30m),
                         fmt_hs(Some(hrv))
                     ));
-                } else if pct > 115.0 {
+                } else if pct > <IP>.0 {
                     pool_notes.push(format!(
                         "矿池算力比本地高 {:.0}% (矿池30分钟均值 {} vs 本地 {}) \
 —— 本地读数偏低或矿池在平滑/别的 worker 同名",
@@ -787,7 +787,7 @@ mod tests {
         let _ = POOL_TTL;
         let mut workers = std::collections::HashMap::new();
         workers.insert(
-            "3070-3".to_string(),
+            "<矿机3>".to_string(),
             WorkerStat {
                 hs_30m: Some(400e9),
                 ..Default::default()
@@ -800,12 +800,12 @@ mod tests {
         };
         let ident = Identity {
             wallet: "prl1x".into(),
-            worker: "3070-3".into(),
+            worker: "<矿机3>".into(),
             provider: "kryptex".into(),
             ..Default::default()
         };
         let pv = build_pool_view(Some(&pd), Some(&ident), "display", "name", Some(500e9)).unwrap();
-        assert_eq!(pv.matched, "3070-3");
+        assert_eq!(pv.matched, "<矿机3>");
         assert!((pv.ratio.unwrap() - 0.8).abs() < 1e-9);
         // worker 对不上 → matched 空 (绝不模糊匹配)
         let ident2 = Identity {

@@ -241,7 +241,7 @@ class Session:
         """设置固定 IP: 按镜像的网络管理器生成对应配置 (openwrt/ifupdown/...)."""
         self._require_open()
         if not (ip_prefix or "").strip():
-            raise SessionError("设置固定 IP 需要指定 IP/前缀 (如 192.168.1.50/24)")
+            raise SessionError("设置固定 IP 需要指定 IP/前缀 (如 <IP>/24)")
         vol = self.loaded.ext4
         files: dict[str, bytes] = {}
 
@@ -253,7 +253,7 @@ class Session:
 
         # 注意: /etc/resolv.conf 必须一起收集!
         # 基础镜像若是在 WSL 之类的构建环境里做的, 会带着
-        # "nameserver 172.30.64.1"(不存在的虚拟网关) → 刷到矿机上 DNS 全挂。
+        # "nameserver <IP>"(不存在的虚拟网关) → 刷到矿机上 DNS 全挂。
         # 不收集它, netcfg 里的重写逻辑就永远看不到这个文件、静默失效。
         for pth in ("/etc/network/interfaces", "/etc/dhcpcd.conf",
                     "/etc/resolv.conf",
@@ -456,7 +456,7 @@ class Session:
         try:
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             # 只为让内核按路由表选出口地址, 不真发包; 用公网地址避免依赖
-            # 某个特定局域网 (原实现写死 192.168.2.1, 换网段就取不到)
+            # 某个特定局域网 (原实现写死 <IP>, 换网段就取不到)
             s.connect(("8.8.8.8", 80))
             lan_ip = s.getsockname()[0]
             s.close()

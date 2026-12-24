@@ -1,6 +1,6 @@
 """回归测试: drop-in 覆盖冲突 (工具曾经"只写文件、不管已有文件"导致的静默失效).
 
-真实事故 (3070-10 查不到开机失败原因):
+真实事故 (<矿机14> 查不到开机失败原因):
   1. journald  —— 工具只改 /etc/systemd/journald.conf, 而基础镜像自带
      journald.conf.d/volatile.conf (Storage=volatile), 按字母序**排在后面**
      → 覆盖 persistent → 日志照样每次重启全丢。

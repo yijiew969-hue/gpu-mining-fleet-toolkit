@@ -34,14 +34,14 @@ DEFAULT_DNS = ("223.5.5.5", "119.29.29.29")
 @dataclass
 class NetOptions:
     iface: str = ""          # 网卡名/接口名; 空 = 尽量自动推断
-    ip_prefix: str = ""      # 必填: 192.168.1.50/24 (裸 IP 默认 /24)
+    ip_prefix: str = ""      # 必填: <IP>/24 (裸 IP 默认 /24)
     gateway: str = ""
     dns: str = ""            # 空格/逗号分隔; 空 = 用 DEFAULT_DNS
 
     def parsed(self) -> tuple[str, int, str | None, list[str]]:
         raw = (self.ip_prefix or "").strip()
         if not raw:
-            raise ValueError("必须指定静态 IP (如 192.168.1.50/24)")
+            raise ValueError("必须指定静态 IP (如 <IP>/24)")
         if "/" in raw:
             ip, _, pfx = raw.partition("/")
         else:
@@ -69,7 +69,7 @@ class NetOptions:
 def ips_from_subnet(subnet: str, start, count) -> list[str]:
     """展开网段为 IP 列表: '192.168.2.x' / '192.168.2' + start..start+count-1.
 
-    范围限定 .1–.254 (避开网络/广播地址). 输入非法 → ValueError.
+    范围限定 .1–<IP> (避开网络/广播地址). 输入非法 → ValueError.
     """
     s = (subnet or "").strip().lower().rstrip(".")
     if s.endswith(".x"):
@@ -92,7 +92,7 @@ def ips_from_subnet(subnet: str, start, count) -> list[str]:
     if count < 1:
         raise ValueError("数量至少 1")
     if start < 1 or start + count - 1 > 254:
-        raise ValueError(f"IP 范围须在 .1–.254 (起始 {start}, 数量 {count})")
+        raise ValueError(f"IP 范围须在 .1–<IP> (起始 {start}, 数量 {count})")
     base = ".".join(str(o) for o in octets)
     return [f"{base}.{i}" for i in range(start, start + count)]
 
@@ -404,12 +404,12 @@ def _networkd(opts, files, ip, pfx, gw, dnss) -> ChangePlan:
     plan = ChangePlan()
     dirp = "/etc/systemd/network"
     # 基础镜像可能带着构建环境留下的 /etc/resolv.conf (如在 WSL 里构建 →
-    # "nameserver 172.30.64.1" 这种根本不存在的地址) → DNS 全挂。
+    # "nameserver <IP>" 这种根本不存在的地址) → DNS 全挂。
     # 统一重写: 先走 resolved(从 DHCP 学), 再兜底公共 DNS。
     old_rc = files.get("/etc/resolv.conf")
     if old_rc is not None:
         _rc = old_rc.decode("utf-8", "replace")
-        if "172.30." in _rc or "WSL" in _rc:
+        if "<IP>.30." in _rc or "WSL" in _rc:
             plan.files_put["/etc/resolv.conf"] = (
                 b"# imgtool: base image had a build-host resolv.conf (WSL)\n"
                 b"nameserver 127.0.0.53\n"

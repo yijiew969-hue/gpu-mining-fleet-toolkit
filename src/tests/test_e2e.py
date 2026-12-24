@@ -117,7 +117,7 @@ class TestEndToEnd(unittest.TestCase):
         outdir = os.path.join(self.work, "batch")
         logs = []
         rep = batch_customize(
-            self.img, outdir, ["192.168.50.10", "192.168.50.11"],
+            self.img, outdir, ["<IP>", "<IP>"],
             username="", password="Test1234!", root_password=True,
             ssh=True, expand=True, wear=True, progress=logs.append)
         self.assertEqual(rep["failed"], [], rep)
@@ -169,8 +169,8 @@ class TestEndToEnd(unittest.TestCase):
         info = inspect_system(vol)
         self.assertEqual(info.net_manager, "openwrt")
         net = build_net_plan("openwrt",
-                             NetOptions(iface="", ip_prefix="192.168.100.50/24",
-                                        gateway="192.168.100.1", dns="1.1.1.1"),
+                             NetOptions(iface="", ip_prefix="<IP>/24",
+                                        gateway="<IP>", dns="1.1.1.1"),
                              files={})
         result = execute(self.img, li.rootfs_offset, li.rootfs.size_bytes,
                          net, TOOLS, os.path.join(self.work, "apply-net"))
@@ -182,7 +182,7 @@ class TestEndToEnd(unittest.TestCase):
         path = "/etc/uci-defaults/99-imgtool-static"
         self.assertTrue(li2.ext4.exists(path))
         body = li2.ext4.read_file(path).decode()
-        self.assertIn("uci set network.lan.ipaddr='192.168.100.50'", body)
+        self.assertIn("uci set network.lan.ipaddr='<IP>'", body)
         self.assertIn("uci set network.lan.netmask='255.255.255.0'", body)
         self.assertIn("uci commit network", body)
         st = li2.ext4.stat(path)
@@ -191,8 +191,8 @@ class TestEndToEnd(unittest.TestCase):
     def test_gpu_package_flow(self):
         """显卡包: 空间校验拒绝 + 小包全链路 (执行/读回/procd 启用)"""
         from imgtool.session import Session, SessionError
-        big = os.path.join(self.work, "big.run")
-        with open(big, "wb") as f:
+        <矿机1> = os.path.join(self.work, "<矿机1>.run")
+        with open(<矿机1>, "wb") as f:
             f.truncate(100 * 1024 * 1024)      # > OpenWrt 根分区剩余 (~73MB)
         small = os.path.join(self.work, "fake-gpu.run")
         with open(small, "w", encoding="utf-8") as f:
@@ -201,7 +201,7 @@ class TestEndToEnd(unittest.TestCase):
         s = Session()
         s.open(self.img)
         with self.assertRaises(SessionError):
-            s.plan_gpu(big)
+            s.plan_gpu(<矿机1>)
         plan = s.plan_gpu(small)
         self.assertTrue(any("头文件" in w for w in plan.warnings),
                         plan.warnings)          # OpenWrt 无头文件 → 警告
@@ -255,14 +255,14 @@ class TestEndToEnd(unittest.TestCase):
         with open(os.path.join(mdir, "note.txt"), "w") as f:
             f.write("lib-ish")
 
-        big = os.path.join(self.work, "huge.bin")
-        with open(big, "wb") as f:
+        <矿机1> = os.path.join(self.work, "huge.bin")
+        with open(<矿机1>, "wb") as f:
             f.truncate(100 * 1024 * 1024)
 
         s = Session()
         s.open(self.img)
         with self.assertRaises(SessionError):
-            s.plan_mining(big, pool="stratum+tcp://p:1", wallet="WALLET1")
+            s.plan_mining(<矿机1>, pool="stratum+tcp://p:1", wallet="WALLET1")
         s.plan_mining(binp, pool="stratum+tcp://rvn.2miners.com:6060",
                       wallet="R999WALLET", algo="kawpow", worker="",
                       oc_mem="8000")

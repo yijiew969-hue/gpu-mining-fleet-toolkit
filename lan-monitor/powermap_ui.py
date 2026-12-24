@@ -7,9 +7,9 @@
 中间：多对多连线（一个插排带多台机器；一台机器可有多路供电）
 
 数据源：
-  插排  C:/Users/14737/mienergy/energy_now.json（米家采集端每 60 秒刷新）
+  插排  C:/Users/<Win用户>/mienergy/energy_now.json（米家采集端每 60 秒刷新）
   矿机  主程序 core.rows()（实时）
-配置：C:/Users/14737/mienergy/powermap/config.json（勾选 + 连线）
+配置：C:/Users/<Win用户>/mienergy/powermap/config.json（勾选 + 连线）
 """
 import json
 import os
@@ -18,15 +18,15 @@ import tkinter as tk
 from tkinter import ttk
 import apple_theme as at          # Apple HIG 主题层 (2026-12-10 接入)
 
-ENERGY_NOW = r"C:\Users\14737\mienergy\energy_now.json"
-CONFIG = r"C:\Users\14737\mienergy\powermap\config.json"
+ENERGY_NOW = r"C:\Users\<Win用户>\mienergy\energy_now.json"
+CONFIG = r"C:\Users\<Win用户>\mienergy\powermap\config.json"
 
 DEFAULT_SEED = {
-    "checked": ["3070x4+big", "3070-12 3900xt", "3070-15",
-                "3070-1（1×4050m） 7900xtx", "7卡"],
-    "links": [["3070x4+big", "big"], ["3070x4+big", "3070x4"],
-              ["3070-12 3900xt", "3070-12"], ["3070-12 3900xt", "3900xt"],
-              ["3070-15", "3070-15"], ["3070-3", "3070-3"], ["5700g", "5700g"]],
+    "checked": ["<矿机4>+<矿机1>", "<矿机7> <矿机6>", "<矿机8>",
+                "<矿机11>（1×4050m） 7900xtx", "7卡"],
+    "links": [["<矿机4>+<矿机1>", "<矿机1>"], ["<矿机4>+<矿机1>", "<矿机4>"],
+              ["<矿机7> <矿机6>", "<矿机7>"], ["<矿机7> <矿机6>", "<矿机6>"],
+              ["<矿机8>", "<矿机8>"], ["<矿机3>", "<矿机3>"], ["<矿机9>", "<矿机9>"]],
 }
 
 
@@ -84,7 +84,7 @@ class PowerMapWindow(tk.Toplevel):
         self._line_items = {}          # (plug, rig) -> canvas item id
         self._build()
         self._refresh()
-        self.after(250, lambda: at.dark_titlebar(self))   # Win10 深色标题栏
+        self.after(<IP>, lambda: at.dark_titlebar(self))   # Win10 深色标题栏
         self.after(3000, self._tick)
 
     # ---------------- 界面 ----------------

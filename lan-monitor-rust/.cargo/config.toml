@@ -8,9 +8,9 @@
 # force=true 确保覆盖 shell 里已注入的坏值。cargo 会把这里的环境传给
 # rustc/链接器/构建脚本/测试进程, 一处配置全局生效。
 [env]
-TMP = { value = "C:\\Users\\14737\\AppData\\Local\\Temp", force = true }
-TEMP = { value = "C:\\Users\\14737\\AppData\\Local\\Temp", force = true }
-TMPDIR = { value = "C:\\Users\\14737\\AppData\\Local\\Temp", force = true }
-tmp = { value = "C:\\Users\\14737\\AppData\\Local\\Temp", force = true }
-temp = { value = "C:\\Users\\14737\\AppData\\Local\\Temp", force = true }
-tmpdir = { value = "C:\\Users\\14737\\AppData\\Local\\Temp", force = true }
+TMP = { value = "C:\\Users\\<Win用户>\\AppData\\Local\\Temp", force = true }
+TEMP = { value = "C:\\Users\\<Win用户>\\AppData\\Local\\Temp", force = true }
+TMPDIR = { value = "C:\\Users\\<Win用户>\\AppData\\Local\\Temp", force = true }
+tmp = { value = "C:\\Users\\<Win用户>\\AppData\\Local\\Temp", force = true }
+temp = { value = "C:\\Users\\<Win用户>\\AppData\\Local\\Temp", force = true }
+tmpdir = { value = "C:\\Users\\<Win用户>\\AppData\\Local\\Temp", force = true }

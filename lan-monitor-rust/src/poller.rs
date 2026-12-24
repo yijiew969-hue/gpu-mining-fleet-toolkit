@@ -287,7 +287,7 @@ impl PullPoller {
             }
             return dedup_nets(out);
         }
-        for x in ["192.168.2.0/24", "192.168.10.0/24"] {
+        for x in ["<IP>/24", "<IP>/24"] {
             if let Some(n) = parse_cidr(x) {
                 out.push(n);
             }
@@ -543,37 +543,37 @@ mod tests {
 
     #[test]
     fn test_parse_cidr() {
-        let (s, net, prefix) = parse_cidr("192.168.2.0/24").unwrap();
-        assert_eq!(s, "192.168.2.0/24");
+        let (s, net, prefix) = parse_cidr("<IP>/24").unwrap();
+        assert_eq!(s, "<IP>/24");
         assert_eq!(prefix, 24);
-        assert_eq!(fmt_ip(net), "192.168.2.0");
+        assert_eq!(fmt_ip(net), "<IP>");
         // 主机位被忽略 (strict=False)
-        let (s2, net2, _) = parse_cidr("192.168.2.77/24").unwrap();
-        assert_eq!(s2, "192.168.2.0/24");
+        let (s2, net2, _) = parse_cidr("<IP>/24").unwrap();
+        assert_eq!(s2, "<IP>/24");
         assert_eq!(net2, net);
         assert!(parse_cidr("bogus").is_none());
-        assert!(parse_cidr("192.168.2.0/33").is_none());
+        assert!(parse_cidr("<IP>/33").is_none());
     }
 
     #[test]
     fn test_enumerate_hosts() {
-        let hosts = enumerate_hosts(parse_cidr("192.168.2.0/24").unwrap().1, 24);
+        let hosts = enumerate_hosts(parse_cidr("<IP>/24").unwrap().1, 24);
         assert_eq!(hosts.len(), 254);
-        assert_eq!(hosts[0], "192.168.2.1");
-        assert_eq!(hosts[253], "192.168.2.254");
+        assert_eq!(hosts[0], "<IP>");
+        assert_eq!(hosts[253], "<IP>");
         // /31 两个地址, /32 一个
-        assert_eq!(enumerate_hosts(parse_cidr("10.0.0.0/31").unwrap().1, 31).len(), 2);
-        assert_eq!(enumerate_hosts(parse_cidr("10.0.0.7/32").unwrap().1, 32).len(), 1);
+        assert_eq!(enumerate_hosts(parse_cidr("<IP>.0/31").unwrap().1, 31).len(), 2);
+        assert_eq!(enumerate_hosts(parse_cidr("<IP>.7/32").unwrap().1, 32).len(), 1);
     }
 
     #[test]
     fn test_dedup_nets() {
-        let a = parse_cidr("192.168.2.0/24").unwrap();
-        let b = parse_cidr("192.168.2.99/24").unwrap(); // 同网段
-        let c = parse_cidr("192.168.10.0/24").unwrap();
+        let a = parse_cidr("<IP>/24").unwrap();
+        let b = parse_cidr("<IP>/24").unwrap(); // 同网段
+        let c = parse_cidr("<IP>/24").unwrap();
         let out = dedup_nets(vec![a, b, c]);
         assert_eq!(out.len(), 2);
-        assert_eq!(out[0].0, "192.168.2.0/24");
-        assert_eq!(out[1].0, "192.168.10.0/24");
+        assert_eq!(out[0].0, "<IP>/24");
+        assert_eq!(out[1].0, "<IP>/24");
     }
 }

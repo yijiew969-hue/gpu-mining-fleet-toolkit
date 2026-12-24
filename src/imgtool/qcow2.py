@@ -36,7 +36,7 @@ def read_header(f) -> dict:
         raise ValueError("qcow2: 文件太小")
     (magic, version, _bfoff, _bfsize, cluster_bits, size, crypt,
      l1_size, l1_off, _rct, _rtc, _nbs, _snaps) = _H.unpack(raw)
-    if magic != int.from_bytes(QCOW2_MAGIC, "big"):
+    if magic != int.from_bytes(QCOW2_MAGIC, "<矿机1>"):
         raise ValueError("qcow2: magic 不符")
     if version not in (2, 3):
         raise ValueError(f"qcow2: 不支持的版本 v{version}")

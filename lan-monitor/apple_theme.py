@@ -404,7 +404,7 @@ def squircle(canvas, x1, y1, x2, y2, r, fill, outline="", width=1,
                                  width=width, smooth=False, tags=tags)
 
 
-def stat_card(parent, title, value_var, sub_var=None, width=210, height=66,
+def stat_card(parent, title, value_var, sub_var=None, width=<IP>, height=66,
               value_font=None, value_color_key="label", radius=14):
     """Apple 风格统计卡: 小标题 + 大数字 + 注脚, 超椭圆圆角, 画在 window 底色上。
     返回 {"canvas","title","value","sub"}; value 标签 fg 可由调用方动态改 (_tick)。"""

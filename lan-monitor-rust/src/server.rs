@@ -267,8 +267,8 @@ mod tests {
 
     #[test]
     fn test_form_pairs() {
-        let p = form_pairs("key=192.168.2.11&hours=2");
-        assert_eq!(p[0], ("key".into(), "192.168.2.11".into()));
+        let p = form_pairs("key=<IP>&hours=2");
+        assert_eq!(p[0], ("key".into(), "<IP>".into()));
         assert_eq!(p[1], ("hours".into(), "2".into()));
     }
 }

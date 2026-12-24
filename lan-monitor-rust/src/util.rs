@@ -337,7 +337,7 @@ mod tests {
 
     #[test]
     fn test_sanitize() {
-        assert_eq!(sanitize("192.168.2.11"), "192.168.2.11");
+        assert_eq!(sanitize("<IP>"), "<IP>");
         assert_eq!(sanitize("aa:bb:cc"), "aa_bb_cc");
         // 冒号不在安全集 → 换下划线
         assert_eq!(sanitize("aa:bb"), "aa_bb");

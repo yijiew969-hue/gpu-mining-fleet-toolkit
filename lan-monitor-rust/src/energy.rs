@@ -1,7 +1,7 @@
 //! 矿机电费统计 (对应 energy_bill.py)。
 //!
-//! 数据源: C:/Users/14737/mienergy/energy_now.json (米家采集端每 60s 刷新)
-//!         C:/Users/14737/mienergy/energy.csv (本地功率采样, 峰谷拆分计价的依据)
+//! 数据源: C:/Users/<Win用户>/mienergy/energy_now.json (米家采集端每 60s 刷新)
+//!         C:/Users/<Win用户>/mienergy/energy.csv (本地功率采样, 峰谷拆分计价的依据)
 //! 本目录: energy.json (电价/计费起始/插排→矿机映射)、energy_baseline.json (起始读数)
 //!
 //! 只读原则: 本模块只读插排数据, 不向插排下发任何指令。
@@ -120,8 +120,8 @@ pub fn save_cfg(
     cfg
 }
 
-/// 插排名里含矿机名的自动配对 (如 '3070-12 3900xt' → ['3070-12','3900xt'])。
-/// 防止 '3070-1' 命中 '3070-12' 这种前缀误配: 优先长名字。
+/// 插排名里含矿机名的自动配对 (如 '<矿机7> <矿机6>' → ['<矿机7>','<矿机6>'])。
+/// 防止 '<矿机11>' 命中 '<矿机7>' 这种前缀误配: 优先长名字。
 pub fn auto_map(plug_name: &str, rig_names: &[String]) -> Vec<String> {
     let mut hits: Vec<&String> = rig_names
         .iter()
@@ -754,16 +754,16 @@ mod tests {
     #[test]
     fn test_auto_map_prefix_guard() {
         let rigs = vec![
-            "3070-1".to_string(),
-            "3070-12".to_string(),
-            "3900xt".to_string(),
+            "<矿机11>".to_string(),
+            "<矿机7>".to_string(),
+            "<矿机6>".to_string(),
         ];
-        // '3070-12 3900xt' 含 3070-12 与 3900xt; '3070-1' 是 '3070-12' 的子串 → 被丢
-        let m = auto_map("3070-12 3900xt", &rigs);
-        assert_eq!(m, vec!["3070-12".to_string(), "3900xt".to_string()]);
-        // 单独 '3070-1 xxx' → 只有 3070-1
-        let m2 = auto_map("3070-1 box", &rigs);
-        assert_eq!(m2, vec!["3070-1".to_string()]);
+        // '<矿机7> <矿机6>' 含 <矿机7> 与 <矿机6>; '<矿机11>' 是 '<矿机7>' 的子串 → 被丢
+        let m = auto_map("<矿机7> <矿机6>", &rigs);
+        assert_eq!(m, vec!["<矿机7>".to_string(), "<矿机6>".to_string()]);
+        // 单独 '<矿机11> xxx' → 只有 <矿机11>
+        let m2 = auto_map("<矿机11> box", &rigs);
+        assert_eq!(m2, vec!["<矿机11>".to_string()]);
     }
 
     #[test]

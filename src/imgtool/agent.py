@@ -1004,7 +1004,7 @@ def apply_oc(cmd):
 def apply_oc_live(cmd):
     """热改单卡超频 (不重启矿工): nvidia-smi 定频/显存/功耗, 逐卡执行.
 
-    cmd: {"type":"oc_live","items":[{"i":0,"cap":2700,"mem":810,"power":250}]}
+    cmd: {"type":"oc_live","items":[{"i":0,"cap":2700,"mem":810,"power":<IP>}]}
     nvidia-smi 没有偏移接口: core 按定频处理; 偏移(offset)字段热改不支持, 跳过并记日志.
     """
     ok = 0
@@ -1033,7 +1033,7 @@ def apply_oc_live(cmd):
 def apply_rename(cmd):
     """改名指令: 同时改 主机名 / 矿池 worker 名 / 上报显示名, 并持久化.
 
-    cmd: {"type":"rename", "name":"3070-12",
+    cmd: {"type":"rename", "name":"<矿机7>",
           "host": True/False, "worker": True/False}
     三处可独立开关 (ABC 都能单独改)。
     """
@@ -1202,7 +1202,7 @@ def build_payload(shipper, log_chunk=None):
         log_chunk = shipper.lines()
     # 总算力: 优先 = 单卡实时算力求和 (矿工 API 经 gpu_list 注入, 最准);
     # API 拿不到才回落日志解析 —— 否则换矿工/日志停更后, 面板算力标签会永远
-    # 冻结在旧矿工最后一行 (2026-12-04 4080s 实测踩坑)。
+    # 冻结在旧矿工最后一行 (2026-12-04 <矿机10> 实测踩坑)。
     _gl = gpu_list()
     _sum = 0.0
     for _g in _gl:

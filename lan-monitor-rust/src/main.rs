@@ -95,7 +95,7 @@ fn selftest() -> i32 {
     std::fs::create_dir_all(&d).unwrap();
     let mut core = core::MinerCore::new(Some(d.clone()));
     let report = serde_json::json!({
-        "name": "rig01", "ip": "192.168.2.11",
+        "name": "rig01", "ip": "<IP>",
         "gpus": [{"index": 0, "name": "RTX 3070 Mobile", "temp": 62,
                   "core_mhz": 1395, "mem_mhz": 8501, "fan": 71,
                   "power": 110.5, "util": 99, "bus_id": "0000:01:00.0",
@@ -109,11 +109,11 @@ fn selftest() -> i32 {
         if rows[0]["name"] != serde_json::json!("rig01") {
             return Err("rows name != rig01".into());
         }
-        let gr = core.gpu_rows("192.168.2.11");
+        let gr = core.gpu_rows("<IP>");
         if gr[0]["temp"] != serde_json::json!(62) {
             return Err("gpu temp != 62".into());
         }
-        core.queue_oc("192.168.2.11", "1200", "8500", "130", "", "", "", "", "", "", "", "")
+        core.queue_oc("<IP>", "1200", "8500", "130", "", "", "", "", "", "", "", "")
             .map_err(|e| e)?;
         let resp = core.handle_report(&report, "127.0.0.1").map_err(|e| e)?;
         if resp["commands"][0]["core"] != serde_json::json!("1200") {
@@ -129,10 +129,10 @@ fn selftest() -> i32 {
         if resp3["commands"].as_array().map(|a| a.len()) != Some(0) {
             return Err("cmd not cleared".into());
         }
-        if !core.tail("192.168.2.11", 400).contains("line2") {
+        if !core.tail("<IP>", 400).contains("line2") {
             return Err("tail missing line2".into());
         }
-        if !std::path::Path::new(&core.log_path("192.168.2.11")).is_file() {
+        if !std::path::Path::new(&core.log_path("<IP>")).is_file() {
             return Err("log file missing".into());
         }
         // 算力单位按软件指定: 配置后按指定单位显示, 未配置保持原行为

@@ -94,19 +94,19 @@ class TestHostnamePlan(unittest.TestCase):
 
 class TestBatchNames(unittest.TestCase):
     def test_suffix_by_last_octet(self):
-        ips = ["192.168.2.10", "192.168.2.11"]
+        ips = ["<IP>", "<IP>"]
         self.assertEqual(hostnames_for_ips("rig", ips),
                          ["rig-10", "rig-11"])
 
     def test_empty_base_returns_empty(self):
-        self.assertEqual(hostnames_for_ips("", ["192.168.2.10"]), [])
+        self.assertEqual(hostnames_for_ips("", ["<IP>"]), [])
 
     def test_invalid_base_raises(self):
         with self.assertRaises(ValueError):
-            hostnames_for_ips("bad_name", ["192.168.2.10"])
+            hostnames_for_ips("bad_name", ["<IP>"])
         with self.assertRaises(ValueError):
             # 生成名也要合法: 前缀超长 + 后缀会超 63
-            hostnames_for_ips("x" * 60, ["192.168.2.250"])
+            hostnames_for_ips("x" * 60, ["<IP>"])
 
 
 if __name__ == "__main__":

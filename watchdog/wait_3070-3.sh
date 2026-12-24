@@ -1,9 +1,9 @@
 #!/bin/bash
-# 等 3070-3 完全回来 (SSH 可用 + 矿工出算力), 最多 25 分钟
-KEY=~/.ssh/id_5700g; IP=192.168.2.115
+# 等 <矿机3> 完全回来 (SSH 可用 + 矿工出算力), 最多 25 分钟
+KEY=~/.ssh/id_<矿机9>; IP=<IP>
 for i in $(seq 1 50); do
   if (echo > /dev/tcp/$IP/22) 2>/dev/null; then
-    out=$(ssh -o BatchMode=yes -o ConnectTimeout=6 -i $KEY hhhq@$IP '
+    out=$(ssh -o BatchMode=yes -o ConnectTimeout=6 -i $KEY <SSH用户>@$IP '
       up=$(uptime -p | sed "s/up //")
       cards=$(nvidia-smi --list-gpus 2>/dev/null | wc -l)
       mpid=$(pgrep -x peakminer | head -1)

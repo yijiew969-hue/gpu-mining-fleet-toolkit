@@ -114,13 +114,13 @@ class TestFullFieldCoverage(unittest.TestCase):
                 "cloudinit_off": True, "out_path": "D:/o/x.img",
                 "mine_enabled": True, "mine_wallet": "prl1TEST",
                 "mine_oc_core": "180", "mine_oc_mem": "810",
-                "monitor_enabled": True, "monitor_server": "192.168.2.152",
-                "net_enabled": True, "ip": "192.168.2.12",
-                "gateway": "192.168.2.1", "dns": "223.5.5.5",
-                "hostname": "3070-12", "ssh_pw": False,
+                "monitor_enabled": True, "monitor_server": "<IP>",
+                "net_enabled": True, "ip": "<IP>",
+                "gateway": "<IP>", "dns": "223.5.5.5",
+                "hostname": "<矿机7>", "ssh_pw": False,
                 "pkg_checked": ["C:/x/nvidia.run"],
                 "ko_files": ["a.ko"], "fw_files": ["b.bin"],
-                "username": "hhhq", "password": "pw123456", "sudo": False,
+                "username": "<SSH用户>", "password": "pw123456", "sudo": False,
             })
             try:
                 app._apply_form(payload)
@@ -137,10 +137,10 @@ class TestFullFieldCoverage(unittest.TestCase):
             self.assertEqual(app.mine_wallet_var.get(), "prl1TEST")
             self.assertEqual(app.mine_oc_core_var.get(), "180")
             self.assertTrue(app.mon_var.get())
-            self.assertEqual(app.mon_url_var.get(), "192.168.2.152")
+            self.assertEqual(app.mon_url_var.get(), "<IP>")
             self.assertTrue(app.net_var.get())
-            self.assertEqual(app.net_ip_var.get(), "192.168.2.12")
-            self.assertEqual(app.net_hostname_var.get(), "3070-12")
+            self.assertEqual(app.net_ip_var.get(), "<IP>")
+            self.assertEqual(app.net_hostname_var.get(), "<矿机7>")
             self.assertEqual(app.out_path_var.get(), "D:/o/x.img")
             self.assertFalse(app.ssh_pw_var.get())
             self.assertFalse(app.sudo_var.get())
@@ -169,7 +169,7 @@ class TestFullFieldCoverage(unittest.TestCase):
             app.mine_var.set(True)
             app.mine_wallet_var.set("prl1ROUNDTRIP")
             app.net_var.set(True)
-            app.net_ip_var.set("192.168.2.99")
+            app.net_ip_var.set("<IP>")
             app.out_path_var.set("D:/out/rt.img")
             saved = app._collect_form()
 
@@ -188,7 +188,7 @@ class TestFullFieldCoverage(unittest.TestCase):
             self.assertTrue(app.mine_var.get())
             self.assertEqual(app.mine_wallet_var.get(), "prl1ROUNDTRIP")
             self.assertTrue(app.net_var.get())
-            self.assertEqual(app.net_ip_var.get(), "192.168.2.99")
+            self.assertEqual(app.net_ip_var.get(), "<IP>")
             self.assertEqual(app.out_path_var.get(), "D:/out/rt.img")
         finally:
             app.destroy(); root.destroy()

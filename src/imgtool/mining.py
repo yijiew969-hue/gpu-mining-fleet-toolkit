@@ -93,7 +93,7 @@ COIN_ALGO: dict[str, str] = {
 }
 COIN_POOLS: dict[str, list[str]] = {
     "PRL (Pearl)": [
-        # 2026-12 矿队现行: 美国节点 SSL (big/5070ti 等全部在挖); 其余为备选
+        # 2026-12 矿队现行: 美国节点 SSL (<矿机1>/<矿机2> 等全部在挖); 其余为备选
         "stratum+ssl://prl-us.kryptex.network:8048",      # Kryptex 美国 (默认)
         "stratum+ssl://prl-hk.kryptex.network:8048",      # Kryptex 港
         "stratum+ssl://prl-jp.kryptex.network:8048",      # Kryptex 日
@@ -351,7 +351,7 @@ def _oc_block(oc_core: str, oc_mem: str, oc_power: str,
 
 
 def temp_stop_value(v) -> int:
-    """校验过热保护温度 (默认 105°C, 允许 50–115)."""
+    """校验过热保护温度 (默认 105°C, 允许 50–<IP>)."""
     s = str(v if v is not None else "").strip().rstrip("°C").strip()
     if not s:
         return TEMP_STOP_DEFAULT
@@ -359,8 +359,8 @@ def temp_stop_value(v) -> int:
         n = int(s)
     except ValueError:
         raise ValueError(f"过热保护温度须为整数 (°C): {v!r}") from None
-    if not 50 <= n <= 115:
-        raise ValueError(f"过热保护温度应在 50–115°C 之间 (收到 {n}); "
+    if not 50 <= n <= <IP>:
+        raise ValueError(f"过热保护温度应在 50–<IP>°C 之间 (收到 {n}); "
                          f"3070M 结温上限 105°C")
     return n
 
@@ -442,7 +442,7 @@ def start_script_body(*, pool: str, wallet: str, algo: str, worker: str,
             'if command -v nvidia-smi >/dev/null 2>&1; then',
             '    if [ "$_dev_mode" = "index" ]; then',
             '        # 老行为: nvidia-smi 索引列表。',
-            '        # 用于 CUDA 枚举不稳的机器 (如 big 的 06:00.0 RmInitAdapter 失败会让',
+            '        # 用于 CUDA 枚举不稳的机器 (如 <矿机1> 的 06:00.0 RmInitAdapter 失败会让',
             '        # CUDA 枚举返回 0 张, 此时 BDF 模式会直接拒绝启动, 索引模式还能跑)。',
             '        # 必须用 nvidia-smi 返回的*真实索引*, 不能生成 0..n-1:',
             '        # 掉一张卡后索引会不连续 (比如只返回 "1"), 生成 0 就会指向坏卡',

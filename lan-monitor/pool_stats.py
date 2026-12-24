@@ -33,7 +33,7 @@ HTTP_TIMEOUT = 10
 UA = "miner-lan-monitor/1.0"
 
 # 日志里的身份行 (peakminer / 多数矿工启动时都会打):
-#   INFO peakminer/2.19.2 — coin=pearl wallet=prl1.../3070-3 worker= ...
+#   INFO peakminer/2.19.2 — coin=pearl wallet=prl1.../<矿机3> worker= ...
 # 也兼容 "wallet=..." 里带 worker 的 "钱包.worker" 写法。
 _COIN_RE = re.compile(r"\bcoin=([A-Za-z0-9]+)\s+wallet=(\S+)")
 _POOL_RE = re.compile(r"\bpool\s+([A-Za-z0-9][A-Za-z0-9.\-]*)\:(\d+)")

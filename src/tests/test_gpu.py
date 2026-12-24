@@ -247,18 +247,18 @@ class TestFirstBootDownloadMode(unittest.TestCase):
     def test_no_package_written_with_url(self):
         """有 run_name 但 run_bytes 为空 + 给了 url → 不写包 (关键!)"""
         plan = self._plan(run_name="NVIDIA-x.run", run_bytes=b"",
-                          run_url="http://192.168.2.152:9999/NVIDIA-x.run")
+                          run_url="http://<IP>:9999/NVIDIA-x.run")
         # 绝不能把包写进镜像 (镜像放不下)
         self.assertEqual([k for k in plan.files_put
                           if k.startswith("/opt/gpu-driver")], [])
         body = plan.files_put["/usr/sbin/imgtool-gpu-install"].decode()
         self.assertIn('pkg=""', body)                     # 空 → 走下载分支
-        self.assertIn('pkg_url="http://192.168.2.152:9999/NVIDIA-x.run"', body)
+        self.assertIn('pkg_url="http://<IP>:9999/NVIDIA-x.run"', body)
         self.assertTrue(any("首启下载" in w for w in plan.warnings))
 
     def test_script_downloads_via_curl_or_wget(self):
         plan = self._plan(run_name="NVIDIA-x.run", run_bytes=b"",
-                          run_url="http://10.0.0.5:1234/NVIDIA-x.run")
+                          run_url="http://<IP>.5:1234/NVIDIA-x.run")
         body = plan.files_put["/usr/sbin/imgtool-gpu-install"].decode()
         self.assertIn("curl -fL", body)
         self.assertIn("wget -O", body)
@@ -269,7 +269,7 @@ class TestFirstBootDownloadMode(unittest.TestCase):
     def test_prebuilt_still_wins_when_bytes_given(self):
         """给了 run_bytes → 走预置分支, 不受 url 影响."""
         plan = self._plan(run_name="NVIDIA-x.run", run_bytes=b"BINARY",
-                          run_url="http://192.168.2.152:9999/NVIDIA-x.run")
+                          run_url="http://<IP>:9999/NVIDIA-x.run")
         self.assertIn("/opt/gpu-driver/NVIDIA-x.run", plan.files_put)
         body = plan.files_put["/usr/sbin/imgtool-gpu-install"].decode()
         self.assertIn('pkg="/opt/gpu-driver/NVIDIA-x.run"', body)
@@ -278,7 +278,7 @@ class TestFirstBootDownloadMode(unittest.TestCase):
         """生成的安装脚本必须是语法合法的 sh (否则首启全废)."""
         import subprocess as _sp
         plan = self._plan(run_name="NVIDIA-x.run", run_bytes=b"",
-                          run_url="http://192.168.2.152:9999/NVIDIA-x.run")
+                          run_url="http://<IP>:9999/NVIDIA-x.run")
         body = plan.files_put["/usr/sbin/imgtool-gpu-install"].decode()
         d = tempfile.mkdtemp()
         p = os.path.join(d, "t.sh")
@@ -308,7 +308,7 @@ class TestFirstBootDownloadMode(unittest.TestCase):
         Python 解析成八进制转义 chr(1) → 脚本静默损坏 (GRUB 那行丢参数)。
         """
         plan = self._plan(run_name="NVIDIA-x.run", run_bytes=b"",
-                          run_url="http://192.168.2.152:9999/NVIDIA-x.run")
+                          run_url="http://<IP>:9999/NVIDIA-x.run")
         body = plan.files_put["/usr/sbin/imgtool-gpu-install"].decode()
         bad = sorted({ord(c) for c in body
                       if ord(c) < 32 and c not in "\n\t\r"})
@@ -320,7 +320,7 @@ class TestFirstBootDownloadMode(unittest.TestCase):
     def test_multigpu_kernel_params(self):
         """8 卡老主板 (B75/H61) 的关键参数必须写入."""
         plan = self._plan(run_name="NVIDIA-x.run", run_bytes=b"",
-                          run_url="http://192.168.2.152:9999/NVIDIA-x.run")
+                          run_url="http://<IP>:9999/NVIDIA-x.run")
         body = plan.files_put["/usr/sbin/imgtool-gpu-install"].decode()
         # MMIO 重分配 —— 8 卡只认出几张的头号原因
         self.assertIn("pci=realloc=on", body)

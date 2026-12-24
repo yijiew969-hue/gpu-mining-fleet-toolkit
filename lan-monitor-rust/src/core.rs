@@ -1371,7 +1371,7 @@ mod tests {
 
     fn sample_report() -> Value {
         json!({
-            "name": "rig01", "ip": "192.168.2.11",
+            "name": "rig01", "ip": "<IP>",
             "gpus": [{"index": 0, "name": "RTX 3070 Mobile", "temp": 62,
                       "core_mhz": 1395, "mem_mhz": 8501, "fan": 71,
                       "power": 110.5, "util": 99, "bus_id": "0000:01:00.0", "slot": "1"}],
@@ -1389,9 +1389,9 @@ mod tests {
         core.handle_report(&report, "127.0.0.1").unwrap();
         let rows = core.rows();
         assert_eq!(rows[0]["name"], "rig01");
-        let gr = core.gpu_rows("192.168.2.11");
+        let gr = core.gpu_rows("<IP>");
         assert_eq!(gr[0]["temp"], 62);
-        core.queue_oc("192.168.2.11", "1200", "8500", "130", "", "", "", "", "", "", "", "")
+        core.queue_oc("<IP>", "1200", "8500", "130", "", "", "", "", "", "", "", "")
             .unwrap();
         let resp = core.handle_report(&report, "127.0.0.1").unwrap();
         assert_eq!(resp["commands"][0]["core"], "1200");
@@ -1400,8 +1400,8 @@ mod tests {
         assert_eq!(resp2["commands"][0]["core"], "1200");
         let resp3 = core.handle_report(&report, "127.0.0.1").unwrap();
         assert_eq!(resp3["commands"].as_array().unwrap().len(), 0);
-        assert!(core.tail("192.168.2.11", 400).contains("line2"));
-        assert!(Path::new(&core.log_path("192.168.2.11")).is_file());
+        assert!(core.tail("<IP>", 400).contains("line2"));
+        assert!(Path::new(&core.log_path("<IP>")).is_file());
         std::fs::remove_dir_all(&d).ok();
     }
 
@@ -1411,7 +1411,7 @@ mod tests {
         let mut core = MinerCore::new(Some(d.clone()));
         let mut report = sample_report();
         core.handle_report(&report, "127.0.0.1").unwrap();
-        core.queue_reboot("192.168.2.11", 3).unwrap();
+        core.queue_reboot("<IP>", 3).unwrap();
         // 增量包 (heartbeat=false, 无 gpus) → 指令必须回空
         report["heartbeat"] = json!(false);
         report.as_object_mut().unwrap().remove("gpus");
@@ -1432,15 +1432,15 @@ mod tests {
         let mut core = MinerCore::new(Some(d.clone()));
         let mut r = sample_report();
         r.as_object_mut().unwrap().remove("ip");
-        core.handle_report(&r, "10.0.0.5").unwrap(); // key = 10.0.0.5 (name 兜底不用)
-        assert!(core.miners.contains_key("10.0.0.5"));
+        core.handle_report(&r, "<IP>.5").unwrap(); // key = <IP>.5 (name 兜底不用)
+        assert!(core.miners.contains_key("<IP>.5"));
         let mut r2 = sample_report();
-        r2["mac"] = json!("AA:BB:CC:DD:EE:FF");
+        r2["mac"] = json!("<MAC>");
         r2.as_object_mut().unwrap().remove("ip");
-        core.handle_report(&r2, "10.0.0.5").unwrap();
-        assert!(core.miners.contains_key("aa:bb:cc:dd:ee:ff"));
-        assert!(!core.miners.contains_key("10.0.0.5"));
-        assert_eq!(core.miners["aa:bb:cc:dd:ee:ff"].migrated_from.as_deref(), Some("10.0.0.5"));
+        core.handle_report(&r2, "<IP>.5").unwrap();
+        assert!(core.miners.contains_key("<MAC>"));
+        assert!(!core.miners.contains_key("<IP>.5"));
+        assert_eq!(core.miners["<MAC>"].migrated_from.as_deref(), Some("<IP>.5"));
         std::fs::remove_dir_all(&d).ok();
     }
 
@@ -1457,13 +1457,13 @@ mod tests {
         r2["miner_uptime_s"] = json!(3500.0);
         r2["sys_uptime_s"] = json!(86400.0);
         core.handle_report(&r2, "127.0.0.1").unwrap();
-        assert!(core.miners["192.168.2.11"].restarts.is_empty());
+        assert!(core.miners["<IP>"].restarts.is_empty());
         // 真重启 (掉 3000s, 系统没重启) → 记一次
         let mut r3 = sample_report();
         r3["miner_uptime_s"] = json!(50.0);
         r3["sys_uptime_s"] = json!(86400.0);
         core.handle_report(&r3, "127.0.0.1").unwrap();
-        assert_eq!(core.miners["192.168.2.11"].restarts.len(), 1);
+        assert_eq!(core.miners["<IP>"].restarts.len(), 1);
         std::fs::remove_dir_all(&d).ok();
     }
 
@@ -1473,9 +1473,9 @@ mod tests {
         let mut core = MinerCore::new(Some(d.clone()));
         core.handle_report(&sample_report(), "127.0.0.1").unwrap();
         // 增量包不能把算力/卡数冲掉
-        let incr = json!({"name": "rig01", "ip": "192.168.2.11", "heartbeat": false, "log": "more\n"});
+        let incr = json!({"name": "rig01", "ip": "<IP>", "heartbeat": false, "log": "more\n"});
         core.handle_report(&incr, "127.0.0.1").unwrap();
-        let m = &core.miners["192.168.2.11"];
+        let m = &core.miners["<IP>"];
         assert_eq!(m.hashrate_hs, Some(4.5e7));
         assert_eq!(m.gpus.len(), 1);
         assert!(m.log.iter().any(|l| l == "more"));
@@ -1487,10 +1487,10 @@ mod tests {
         let d = tmpdir("rename");
         let mut core = MinerCore::new(Some(d.clone()));
         core.handle_report(&sample_report(), "127.0.0.1").unwrap();
-        assert!(core.queue_rename("192.168.2.11", "", true, true).is_err());
-        assert!(core.queue_rename("192.168.2.11", "有中文", true, true).is_err());
-        assert!(core.queue_rename("192.168.2.11", "ok-name_1.2", true, true).is_ok());
-        assert_eq!(core.miners["192.168.2.11"].display.as_deref(), Some("ok-name_1.2"));
+        assert!(core.queue_rename("<IP>", "", true, true).is_err());
+        assert!(core.queue_rename("<IP>", "有中文", true, true).is_err());
+        assert!(core.queue_rename("<IP>", "ok-name_1.2", true, true).is_ok());
+        assert_eq!(core.miners["<IP>"].display.as_deref(), Some("ok-name_1.2"));
         std::fs::remove_dir_all(&d).ok();
     }
 
@@ -1500,17 +1500,17 @@ mod tests {
         let mut core = MinerCore::new(Some(d.clone()));
         core.handle_report(&sample_report(), "127.0.0.1").unwrap();
         // 全空 → 拒绝
-        assert!(core.queue_oc("192.168.2.11", "", "", "", "", "", "", "", "", "", "", "").is_err());
+        assert!(core.queue_oc("<IP>", "", "", "", "", "", "", "", "", "", "", "").is_err());
         // 非整数 → 拒绝
-        assert!(core.queue_oc("192.168.2.11", "abc", "", "", "", "", "", "", "", "", "", "").is_err());
+        assert!(core.queue_oc("<IP>", "abc", "", "", "", "", "", "", "", "", "", "").is_err());
         // 单卡列表里的非整数 → 拒绝
-        assert!(core.queue_oc("192.168.2.11", "", "", "", "100,xy", "", "", "", "", "", "", "").is_err());
+        assert!(core.queue_oc("<IP>", "", "", "", "100,xy", "", "", "", "", "", "", "").is_err());
         // 未知模式 → 拒绝
-        assert!(core.queue_oc("192.168.2.11", "100", "", "", "", "", "", "weird", "", "", "", "").is_err());
+        assert!(core.queue_oc("<IP>", "100", "", "", "", "", "", "weird", "", "", "", "").is_err());
         // 不存在的机器 → 拒绝
         assert!(core.queue_oc("nope", "100", "", "", "", "", "", "", "", "", "", "").is_err());
         // 合法
-        assert!(core.queue_oc("192.168.2.11", "150", "", "-100", "", "", "", "offset", "", "limit", "2700", "").is_ok());
+        assert!(core.queue_oc("<IP>", "150", "", "-100", "", "", "", "offset", "", "limit", "2700", "").is_ok());
         std::fs::remove_dir_all(&d).ok();
     }
 
@@ -1521,8 +1521,8 @@ mod tests {
         let mut r = sample_report();
         r["log"] = json!("x\n");
         core.handle_report(&r, "127.0.0.1").unwrap();
-        let p = core.log_path("192.168.2.11");
-        assert!(p.ends_with("192.168.2.11_rig01.log"));
+        let p = core.log_path("<IP>");
+        assert!(p.ends_with("<IP>_rig01.log"));
         assert!(Path::new(&p).is_file());
         // 轮转: 造一个超过上限的文件
         std::fs::write(&p, vec![b'x'; 100]).unwrap();
@@ -1537,10 +1537,10 @@ mod tests {
         let d = tmpdir("rm");
         let mut core = MinerCore::new(Some(d.clone()));
         core.handle_report(&sample_report(), "127.0.0.1").unwrap();
-        let p = core.log_path("192.168.2.11");
-        assert!(core.remove("192.168.2.11", true).is_some());
+        let p = core.log_path("<IP>");
+        assert!(core.remove("<IP>", true).is_some());
         assert!(!Path::new(&p).exists());
-        assert!(core.remove("192.168.2.11", true).is_none());
+        assert!(core.remove("<IP>", true).is_none());
         std::fs::remove_dir_all(&d).ok();
     }
 
@@ -1555,8 +1555,8 @@ mod tests {
         r.as_object_mut().unwrap().remove("hashrate_str");
         // 注册但立即判离线太慢 —— 直接构造: 上报一次后把 last_seen 拨老
         core.handle_report(&r, "127.0.0.1").unwrap();
-        core.miners.get_mut("192.168.2.11").unwrap().last_seen = now() - 100.0;
-        let h1 = core.analyze_now("192.168.2.11").unwrap();
+        core.miners.get_mut("<IP>").unwrap().last_seen = now() - 100.0;
+        let h1 = core.analyze_now("<IP>").unwrap();
         assert_eq!(h1.level, "bad"); // 心跳中断 100 秒 > DEAD_SEC
         assert!(h1.reasons.iter().any(|r| r.contains("心跳中断") && r.contains("〔") && r.contains("已持续")));
         // 缓存命中路径 (health_of)
@@ -1572,7 +1572,7 @@ mod tests {
         let mut r = sample_report();
         r["identity"] = json!({"wallet": "prl1abc", "worker": "rig01", "host": "prl-us.kryptex.network"});
         core.handle_report(&r, "127.0.0.1").unwrap();
-        let m = &core.miners["192.168.2.11"];
+        let m = &core.miners["<IP>"];
         let ident = m.pool_ident.as_ref().unwrap();
         assert_eq!(ident.wallet, "prl1abc");
         assert_eq!(ident.provider, "kryptex");

@@ -18,7 +18,7 @@ Windows 上的 Linux 整盘镜像 (`.img`) 定制工具：**烧录前**预置管
 
 **给 AI 用**：把本仓库直接丢给 AI 助手即可——`docs/` 两篇是给人也是给 AI 的完整上下文（工作流、文件地图、口径、坑都在里面）。
 
-**脱敏说明**：米家令牌（在库外 session.json）、矿池钱包地址（clean filter 脱敏为 `<PRL钱包>`）、驱动大包、运行日志/备份/归档均不在库内，详见交接文档 §2.2。
+**脱敏说明**（git clean filter：工作区留真值，库内为占位符）：米家令牌（在库外 session.json）、矿池钱包→`<PRL钱包>`、SSH 账密→`<SSH用户>`、Windows 路径→`<Win用户>`、内网 IP→`<IP>`、MAC→`<MAC>`、矿机主机名→`<矿机N>`/`<Win主机>`；驱动大包、运行日志/备份/归档不进库。详见交接文档 §2.2。
 
 ## 快速开始
 
@@ -36,12 +36,12 @@ Windows 上的 Linux 整盘镜像 (`.img`) 定制工具：**烧录前**预置管
 cd src
 python -m imgtool analyze <镜像>
 python -m imgtool customize <镜像> --user admin --password 'Pass123!' --ssh \
-    --ip 192.168.1.50/24 --gateway 192.168.1.1 --dns "1.1.1.1 8.8.8.8" \
+    --ip <IP>/24 --gateway <IP> --dns "1.1.1.1 8.8.8.8" \
     --expand --expand-pct 60 --usb-opt
 
-# 批量: 5 份, 192.168.2.10–14, 各带不同静态 IP
+# 批量: 5 份, <IP>–14, 各带不同静态 IP
 python -m imgtool batch <源镜像> --subnet 192.168.2.x --start 10 --count 5 \
-    --user admin --password 'Pass123!' --gateway 192.168.2.1 \
+    --user admin --password 'Pass123!' --gateway <IP> \
     --hostname rig --expand --usb-opt -o ./batch-out
 # 单张: --hostname miner-001
 # 挖矿: --mine-bin miners/peakminer/peakminer \\

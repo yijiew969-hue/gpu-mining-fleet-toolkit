@@ -36,7 +36,7 @@ def _ids():
                 addr = open("/sys/class/net/%s/address" % name).read().strip().lower()
             except OSError:
                 continue
-            if not addr or addr == "00:00:00:00:00:00":
+            if not addr or addr == "<MAC>":
                 continue
             if not fallback:
                 fallback = addr

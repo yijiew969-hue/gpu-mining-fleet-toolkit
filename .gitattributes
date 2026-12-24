@@ -1,7 +1,9 @@
-# 钱包地址脱敏（给 GitHub 镜像）:
-#   本机 .git/config 定义 filter.wallet.clean —— 把真实 PRL 钱包地址写成 <PRL钱包>;
-#   工作区文件保留真值（工具行为不变），仓库对象存脱敏值；克隆方没有 filter 时直通（看到脱敏值）。
-#   真值在哪：本机 `git config --get filter.wallet.clean`，或矿机 /opt/miner/start.sh。
-src/imgtool/mining.py filter=wallet
-watchdog/start.sh filter=wallet
-docs/*.md filter=wallet
+# 脱敏 clean filter（给 GitHub 镜像）:
+#   全部文本文件过 .git/desens.pl（perl，本机 .git/ 内不进库；二进制含 \0 直通）。
+#   映射: <SSH用户>→<SSH用户>, <Win用户>→<Win用户>, 内网IP(192.168/10/<IP>.16-31,
+#   含 <IP>/<IP> 短写与裸末位)→<IP>, MAC→<MAC>, DESKTOP-*→<Win主机>,
+#   miner-<hex>→miner-xxxx, 钱包→<PRL钱包>, id_<矿机9>→id_<矿机9>,
+#   矿机主机名→<矿机1..15>/<AI服务器>（大小写敏感: 5070Ti/3900XT/5700G 型号名保留）。
+#   工作区保留真值（工具行为不变）；仓库与克隆得到占位符版。
+#   真值找回 = .git/desens.pl（完整映射表）+ 本机 git config。
+* filter=desens

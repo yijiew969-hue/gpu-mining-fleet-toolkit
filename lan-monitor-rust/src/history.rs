@@ -282,7 +282,7 @@ mod tests {
         assert_eq!(st["samples"], 2);
         assert_eq!(st["hashrate_avg"], 1.5e9);
         assert_eq!(st["gpu_temp_max"], 70.0);
-        assert_eq!(st["gpu_power_total_avg"], 210.0);
+        assert_eq!(st["gpu_power_total_avg"], <IP>.0);
         assert!(h.get_stats("missing", 1.0).is_none());
     }
 

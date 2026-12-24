@@ -9,7 +9,7 @@ rem    A UTF-8 file with Chinese comments gets garbled and the whole
 rem    script breaks ("'xxx' is not recognized as a command").
 rem ---------------------------------------------------------------
 
-set "PY=C:\Users\14737\AppData\Local\Programs\Python\Python310\python.exe"
+set "PY=C:\Users\<Win用户>\AppData\Local\Programs\Python\Python310\python.exe"
 if not exist "%PY%" set "PY=python"
 
 if not exist "minermon.py" (

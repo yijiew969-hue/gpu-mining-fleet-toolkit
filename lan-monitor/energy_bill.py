@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """矿机电费统计 —— 读米家插排自带的累计度数，按电价折算成本期电费。
 
-数据源：C:/Users/14737/mienergy/energy_now.json（由 mi_energy.py 每 60s 刷新）
+数据源：C:/Users/<Win用户>/mienergy/energy_now.json（由 mi_energy.py 每 60s 刷新）
 本目录：energy.json（电价 / 计费起始时间 / 插排→矿机映射）、energy_baseline.json（起始读数）
 
 只读原则：本模块只读插排数据，不向插排下发任何指令。
@@ -12,7 +12,7 @@ import os
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MI_ENERGY_DIR = os.environ.get("MI_ENERGY_DIR", r"C:\Users\14737\mienergy")
+MI_ENERGY_DIR = os.environ.get("MI_ENERGY_DIR", r"C:\Users\<Win用户>\mienergy")
 NOW_FILE = os.path.join(MI_ENERGY_DIR, "energy_now.json")
 CFG_FILE = os.path.join(HERE, "energy.json")
 BASE_FILE = os.path.join(HERE, "energy_baseline.json")
@@ -103,9 +103,9 @@ def save_cfg(price=None, start=None, mapping=None, valley_price=None):
 
 
 def auto_map(plug_name, rig_names):
-    """插排名里含矿机名的自动配对（如 '3070-12 3900xt' → ['3070-12','3900xt']）。"""
+    """插排名里含矿机名的自动配对（如 '<矿机7> <矿机6>' → ['<矿机7>','<矿机6>']）。"""
     hits = [r for r in rig_names if r and r in plug_name]
-    # 防止 '3070-1' 命中 '3070-12' 这种前缀误配：优先长名字
+    # 防止 '<矿机11>' 命中 '<矿机7>' 这种前缀误配：优先长名字
     hits.sort(key=len, reverse=True)
     kept = []
     for h in hits:

@@ -11,15 +11,15 @@ from imgtool.netcfg import (NetOptions, build_net_plan, ips_from_subnet,
 
 class TestValidate(unittest.TestCase):
     def test_ip_prefix_parsed(self):
-        o = NetOptions(ip_prefix="192.168.1.50/24", gateway="192.168.1.1",
+        o = NetOptions(ip_prefix="<IP>/24", gateway="<IP>",
                        dns="1.1.1.1 8.8.8.8")
         ip, pfx, gw, dns = o.parsed()
-        self.assertEqual((ip, pfx, gw), ("192.168.1.50", 24, "192.168.1.1"))
+        self.assertEqual((ip, pfx, gw), ("<IP>", 24, "<IP>"))
         self.assertEqual(dns, ["1.1.1.1", "8.8.8.8"])
 
     def test_bare_ip_defaults_24(self):
-        ip, pfx, _, _ = NetOptions(ip_prefix="10.0.0.5").parsed()
-        self.assertEqual((ip, pfx), ("10.0.0.5", 24))
+        ip, pfx, _, _ = NetOptions(ip_prefix="<IP>.5").parsed()
+        self.assertEqual((ip, pfx), ("<IP>.5", 24))
 
     def test_dns_comma_separated(self):
         _, _, _, dns = NetOptions(ip_prefix="1.2.3.4/24", dns="9.9.9.9,8.8.4.4").parsed()
@@ -41,7 +41,7 @@ class TestValidate(unittest.TestCase):
         self.assertEqual(netmask_of(0), "0.0.0.0")
 
 
-def opts(iface="eth0", ip="192.168.1.50/24", gw="192.168.1.1", dns="1.1.1.1"):
+def opts(iface="eth0", ip="<IP>/24", gw="<IP>", dns="1.1.1.1"):
     return NetOptions(iface=iface, ip_prefix=ip, gateway=gw, dns=dns)
 
 
@@ -51,7 +51,7 @@ class TestOpenWrt(unittest.TestCase):
         path = "/etc/uci-defaults/99-imgtool-static"
         self.assertIn(path, plan.files_put)
         body = plan.files_put[path].decode()
-        self.assertIn("uci set network.lan.ipaddr='192.168.1.50'", body)
+        self.assertIn("uci set network.lan.ipaddr='<IP>'", body)
         self.assertIn("uci set network.lan.netmask='255.255.255.0'", body)
         self.assertIn("uci set network.lan.proto='static'", body)
         self.assertIn("uci commit network", body)
@@ -59,9 +59,9 @@ class TestOpenWrt(unittest.TestCase):
         self.assertEqual(plan.chmod.get(path), 0o755)
 
     def test_openwrt_wan_section(self):
-        plan = build_net_plan("openwrt", opts(iface="wan", ip="10.1.1.2/24"), files={})
+        plan = build_net_plan("openwrt", opts(iface="wan", ip="<IP>.2/24"), files={})
         body = plan.files_put["/etc/uci-defaults/99-imgtool-static"].decode()
-        self.assertIn("network.wan.ipaddr='10.1.1.2'", body)
+        self.assertIn("network.wan.ipaddr='<IP>.2'", body)
 
     def test_openwrt_gateway_dns_warned_not_applied(self):
         plan = build_net_plan("openwrt", opts(iface=""), files={})
@@ -78,8 +78,8 @@ class TestIfupdown(unittest.TestCase):
         out = plan.files_put["/etc/network/interfaces"].decode()
         self.assertNotIn("inet dhcp", out)
         self.assertIn("iface eth0 inet static", out)
-        self.assertIn("address 192.168.1.50/24", out)
-        self.assertIn("gateway 192.168.1.1", out)
+        self.assertIn("address <IP>/24", out)
+        self.assertIn("gateway <IP>", out)
         self.assertIn("dns-nameservers 1.1.1.1", out)
         # 其他行保留
         self.assertIn("iface lo inet loopback", out)
@@ -114,8 +114,8 @@ class TestDhcpcd(unittest.TestCase):
                               files={"/etc/dhcpcd.conf": b"# dhcpcd\n"})
         body = plan.files_append["/etc/dhcpcd.conf"].decode()
         self.assertIn("interface eth0", body)
-        self.assertIn("static ip_address=192.168.1.50/24", body)
-        self.assertIn("static routers=192.168.1.1", body)
+        self.assertIn("static ip_address=<IP>/24", body)
+        self.assertIn("static routers=<IP>", body)
         self.assertIn("static domain_name_servers=1.1.1.1", body)
 
     def test_global_when_no_iface(self):
@@ -140,8 +140,8 @@ class TestNetplan(unittest.TestCase):
         body = plan.files_put[path].decode()
         self.assertIn("version: 2", body)
         self.assertIn("addresses:", body)
-        self.assertIn("192.168.1.50/24", body)
-        self.assertIn("via: 192.168.1.1", body)
+        self.assertIn("<IP>/24", body)
+        self.assertIn("via: <IP>", body)
         self.assertIn("1.1.1.1", body)
         self.assertIn("name: eth0", body)
         self.assertEqual(plan.chmod.get(path), 0o600)
@@ -161,7 +161,7 @@ class TestNetplan(unittest.TestCase):
         for bad in ('name: "en*"\n', 'name: "enp*"', 'name: "ens*"',
                     'name: "eno*"', 'name: "eth*"\n'):
             self.assertNotIn(bad, body, bad)
-        self.assertIn("192.168.1.50/24", body)
+        self.assertIn("<IP>/24", body)
         # 夹具显式给了 dns，应原样写入
         self.assertIn("1.1.1.1", body)
 
@@ -225,8 +225,8 @@ class TestNetworkd(unittest.TestCase):
         body = plan.files_put[path].decode()
         self.assertIn("[Match]", body)
         self.assertIn("Name=eth0", body)
-        self.assertIn("Address=192.168.1.50/24", body)
-        self.assertIn("Gateway=192.168.1.1", body)
+        self.assertIn("Address=<IP>/24", body)
+        self.assertIn("Gateway=<IP>", body)
         self.assertIn("DNS=1.1.1.1", body)
 
     def test_empty_iface_matches_by_type(self):
@@ -275,9 +275,9 @@ class TestNetworkd(unittest.TestCase):
         plan = build_net_plan("systemd-networkd", opts(), files={
             "/etc/resolv.conf":
                 b"# This file was automatically generated by WSL.\n"
-                b"nameserver 172.30.64.1\n"})
+                b"nameserver <IP>\n"})
         rc = plan.files_put["/etc/resolv.conf"].decode()
-        self.assertNotIn("172.30.64.1", rc)
+        self.assertNotIn("<IP>", rc)
         self.assertIn("223.5.5.5", rc)
 
     def test_enable_networkd_from_unit_install(self):
@@ -305,7 +305,7 @@ class TestNetworkManager(unittest.TestCase):
         self.assertIn(path, plan.files_put)
         body = plan.files_put[path].decode()
         self.assertIn("method=manual", body)
-        self.assertIn("address1=192.168.1.50/24,192.168.1.1", body)
+        self.assertIn("address1=<IP>/24,<IP>", body)
         self.assertIn("interface-name=eth0", body)
         self.assertEqual(plan.chmod.get(path), 0o600)
 
@@ -333,17 +333,17 @@ class TestUnknown(unittest.TestCase):
 class TestIpsFromSubnet(unittest.TestCase):
     def test_basic(self):
         self.assertEqual(ips_from_subnet("192.168.2.x", 10, 3),
-                         ["192.168.2.10", "192.168.2.11", "192.168.2.12"])
+                         ["<IP>", "<IP>", "<IP>"])
         self.assertEqual(ips_from_subnet("192.168.2", 1, 2),
-                         ["192.168.2.1", "192.168.2.2"])
-        self.assertEqual(ips_from_subnet("10.0.7.X", 200, 1), ["10.0.7.200"])
+                         ["<IP>", "<IP>"])
+        self.assertEqual(ips_from_subnet("<IP>.X", 200, 1), ["<IP><IP>"])
 
     def test_single(self):
-        self.assertEqual(ips_from_subnet("172.16.5.x", 50, 1),
-                         ["172.16.5.50"])
+        self.assertEqual(ips_from_subnet("<IP>.16.5.x", 50, 1),
+                         ["<IP>"])
 
     def test_bad_subnet(self):
-        for bad in ("", "192.168.2.50", "10.0", "192.168.256.x", "abc"):
+        for bad in ("", "<IP>", "10.0", "192.168.256.x", "abc"):
             with self.assertRaises(ValueError, msg=bad):
                 ips_from_subnet(bad, 1, 1)
 
@@ -351,7 +351,7 @@ class TestIpsFromSubnet(unittest.TestCase):
         with self.assertRaises(ValueError):
             ips_from_subnet("192.168.2.x", 0, 1)      # .0 为网络地址
         with self.assertRaises(ValueError):
-            ips_from_subnet("192.168.2.x", 254, 2)     # 超出 .254
+            ips_from_subnet("192.168.2.x", 254, 2)     # 超出 <IP>
         with self.assertRaises(ValueError):
             ips_from_subnet("192.168.2.x", 10, 0)      # 数量 0
         with self.assertRaises(ValueError):
@@ -505,20 +505,20 @@ class TestPlanNetCollectsResolvConf(unittest.TestCase):
         s = self._session({
             "/etc/resolv.conf":
                 b"# This file was automatically generated by WSL.\n"
-                b"nameserver 172.30.64.1\n",
+                b"nameserver <IP>\n",
             "/etc/systemd/network/20-wired.network":
                 b"[Match]\nName=en* eth*\n\n[Network]\nDHCP=yes\n",
         })
-        plan = s.plan_net(ip_prefix="192.168.2.9/24", gateway="192.168.2.1")
+        plan = s.plan_net(ip_prefix="<IP>/24", gateway="<IP>")
         rc = plan.files_put.get("/etc/resolv.conf")
         self.assertIsNotNone(rc, "plan_net 没收集 /etc/resolv.conf → 重写逻辑会失效")
         txt = rc.decode()
-        self.assertNotIn("172.30.64.1", txt)
+        self.assertNotIn("<IP>", txt)
 
     def test_missing_resolv_conf_is_not_fatal(self):
         """镜像里没有 resolv.conf 也不能报错。"""
         s = self._session({"/etc/systemd/network/20-wired.network": b"[Match]\n"})
-        plan = s.plan_net(ip_prefix="192.168.2.9/24")
+        plan = s.plan_net(ip_prefix="<IP>/24")
         self.assertIsNotNone(plan)
 
 

@@ -187,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
     pc.add_argument("--no-password-auth", action="store_true")
     pc.add_argument("--ko", nargs="*", default=[])
     pc.add_argument("--firmware", nargs="*", default=[])
-    pc.add_argument("--ip", help="静态 IP/前缀, 如 192.168.1.50/24 (按镜像网络管理器写入)")
+    pc.add_argument("--ip", help="静态 IP/前缀, 如 <IP>/24 (按镜像网络管理器写入)")
     pc.add_argument("--iface", help="网卡名 (留空按镜像配置推断)")
     pc.add_argument("--gateway")
     pc.add_argument("--dns", help="多个用空格/逗号分隔")
@@ -213,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="显存锁频 (nvidia-smi -lmc)")
     pc.add_argument("--oc-power", metavar="W", help="功耗上限 (nvidia-smi -pl)")
     pc.add_argument("--monitor", metavar="URL",
-                    help="局域网监控收集端地址 (如 http://192.168.2.100:8788)")
+                    help="局域网监控收集端地址 (如 http://<IP>:8788)")
     pc.add_argument("--gpu-apt", action="store_true",
                     help="NVIDIA 驱动在线安装模式 (镜像根分区放不下 .run 时用)")
     pc.add_argument("--apt-mirror", metavar="HOST", default="",

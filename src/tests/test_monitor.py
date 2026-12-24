@@ -33,58 +33,58 @@ class TestMonitorPlan(unittest.TestCase):
 
     def test_url_validation(self):
         self.assertEqual(
-            monitor.validate_server_url("http://192.168.1.5:8788/"),
-            "http://192.168.1.5:8788")
+            monitor.validate_server_url("http://<IP>:8788/"),
+            "http://<IP>:8788")
         # 不写端口 → 自动补默认端口 (否则代理走 80 端口, 收集端收不到)
         self.assertEqual(
-            monitor.validate_server_url("http://192.168.1.5"),
-            f"http://192.168.1.5:{monitor.DEFAULT_PORT}")
+            monitor.validate_server_url("http://<IP>"),
+            f"http://<IP>:{monitor.DEFAULT_PORT}")
         self.assertEqual(
-            monitor.validate_server_url("http://192.168.1.5/"),
-            f"http://192.168.1.5:{monitor.DEFAULT_PORT}")
+            monitor.validate_server_url("http://<IP>/"),
+            f"http://<IP>:{monitor.DEFAULT_PORT}")
         # 已写端口保持不变
         self.assertEqual(
-            monitor.validate_server_url("http://192.168.1.5:9999"),
-            "http://192.168.1.5:9999")
+            monitor.validate_server_url("http://<IP>:9999"),
+            "http://<IP>:9999")
         # 不写 scheme → 自动补 http:// (工具不再强制用户手写)
         self.assertEqual(
-            monitor.validate_server_url("192.168.1.5"),
-            f"http://192.168.1.5:{monitor.DEFAULT_PORT}")
+            monitor.validate_server_url("<IP>"),
+            f"http://<IP>:{monitor.DEFAULT_PORT}")
         self.assertEqual(
-            monitor.validate_server_url("192.168.1.5:9000"),
-            "http://192.168.1.5:9000")
+            monitor.validate_server_url("<IP>:9000"),
+            "http://<IP>:9000")
         self.assertEqual(
-            monitor.validate_server_url("192.168.1.5/"),
-            f"http://192.168.1.5:{monitor.DEFAULT_PORT}")
+            monitor.validate_server_url("<IP>/"),
+            f"http://<IP>:{monitor.DEFAULT_PORT}")
         # 已写端口保持不变
         self.assertEqual(
-            monitor.validate_server_url("http://192.168.1.5:9999"),
-            "http://192.168.1.5:9999")
+            monitor.validate_server_url("http://<IP>:9999"),
+            "http://<IP>:9999")
         for bad in ("", "ftp://x:1", "http://", "http://a b:1",
-                    "http://x:99999", "192.168.1.5:99999"):
+                    "http://x:99999", "<IP>:99999"):
             with self.assertRaises(ValueError, msg=bad):
                 monitor.validate_server_url(bad)
 
     def test_url_without_port_autofill_warns(self):
         """未写端口时: 写入镜像的地址带默认端口, 且给出告警."""
         plan = monitor.build_monitor_plan(
-            fake_info(), server_url="http://192.168.1.5")
+            fake_info(), server_url="http://<IP>")
         self.assertEqual(plan.files_put[monitor.SERVER_PATH],
-                         b"http://192.168.1.5:8788\n")
+                         b"http://<IP>:8788\n")
         self.assertTrue(any("端口" in w for w in plan.warnings))
         # 写了端口则不多嘴
         plan2 = monitor.build_monitor_plan(
-            fake_info(), server_url="http://192.168.1.5:8788")
+            fake_info(), server_url="http://<IP>:8788")
         self.assertFalse(any("自动补" in w for w in plan2.warnings))
 
     def test_plan_contents_systemd(self):
         plan = monitor.build_monitor_plan(fake_info(), server_url=
-                                          "http://192.168.1.5:8788")
+                                          "http://<IP>:8788")
         self.assertTrue(plan.files_put[monitor.AGENT_PATH].startswith(
             b"#!/usr/bin/env python3"))
         self.assertEqual(plan.chmod[monitor.AGENT_PATH], 0o755)
         self.assertEqual(plan.files_put[monitor.SERVER_PATH],
-                         b"http://192.168.1.5:8788\n")
+                         b"http://<IP>:8788\n")
         self.assertIn(monitor.AGENT_DIR, plan.dirs_mkdir)
         unit = plan.files_put["/etc/systemd/system/imgtool-agent.service"] \
             .decode()
@@ -95,7 +95,7 @@ class TestMonitorPlan(unittest.TestCase):
         self.assertIn("Restart=always", unit)
         self.assertIn("RestartSec=5", unit)
         self.assertIn("Environment=IMGTOOL_AGENT_SERVER="
-                      "http://192.168.1.5:8788", unit)
+                      "http://<IP>:8788", unit)
         self.assertIn("ExecStart=/opt/imgtool-agent/agent.py", unit)
         self.assertIn("After=network-online.target", unit)
         self.assertIn("/etc/systemd/system/multi-user.target.wants/"
@@ -103,14 +103,14 @@ class TestMonitorPlan(unittest.TestCase):
 
     def test_plan_sysv_background(self):
         plan = monitor.build_monitor_plan(fake_info(init="sysv"),
-                                          server_url="http://10.0.0.2:8788")
+                                          server_url="http://<IP>.2:8788")
         init = plan.files_put["/etc/init.d/imgtool-agent"].decode()
         self.assertIn("/opt/imgtool-agent/agent.py >/dev/null 2>&1 &", init)
         self.assertEqual(plan.chmod["/etc/init.d/imgtool-agent"], 0o755)
 
     def test_no_python_warns(self):
         plan = monitor.build_monitor_plan(fake_info(has_python=False),
-                                          server_url="http://10.0.0.2:8788")
+                                          server_url="http://<IP>.2:8788")
         self.assertTrue(any("python3" in w for w in plan.warnings))
         # 仍然部署 (用户可能先补 python 再启用)
 
@@ -127,7 +127,7 @@ class TestMonitorEndToEnd(unittest.TestCase):
             info = inspect_system(li.ext4)
             from imgtool.monitor import build_monitor_plan
             plan = build_monitor_plan(
-                info, server_url="http://192.168.2.100:8788")
+                info, server_url="http://<IP>:8788")
             res = execute(img, li.rootfs_offset, li.rootfs.size_bytes,
                           plan, TOOLS, os.path.join(work, "apply"))
             self.assertTrue(res.ok, res.warnings)
@@ -140,7 +140,7 @@ class TestMonitorEndToEnd(unittest.TestCase):
                 l2.ext4.read_file("/opt/imgtool-agent/agent.py"), src)
             self.assertEqual(
                 l2.ext4.read_file("/opt/imgtool-agent/server"),
-                b"http://192.168.2.100:8788\n")
+                b"http://<IP>:8788\n")
             # 按镜像实际 init 断言自启项 (OpenWrt 夹具 = procd)
             self.assertEqual(info.init, "procd")
             init = l2.ext4.read_file("/etc/init.d/imgtool-agent").decode()

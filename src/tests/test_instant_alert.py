@@ -138,7 +138,7 @@ class TestKernWatcherNoFalsePositives(unittest.TestCase):
 
     def test_no_false_positives(self):
         for line in (
-            "r8169 0000:02:00.0 eth0: RTL8106e, 00:e0:0d:02:48:df, XID 449, IRQ 26",
+            "r8169 0000:02:00.0 eth0: RTL8106e, <MAC>, XID 449, IRQ 26",
             "EDAC ie31200: No ECC support",
             "EDAC MC: Ver: 3.0.0",
             "EDAC MC0: 0 CE memory read error on CPU_SrcID#0",

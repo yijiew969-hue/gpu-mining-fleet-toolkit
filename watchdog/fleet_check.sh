@@ -1,9 +1,9 @@
 #!/bin/bash
 # 全网点体检: 卡数 / 温度 / 频率 / 功耗 / 份额 / 内核错误 / 链路
-KEY=~/.ssh/id_5700g
+KEY=~/.ssh/id_<矿机9>
 check() {
   ip=$1; name=$2
-  out=$(ssh -o BatchMode=yes -o ConnectTimeout=8 -i $KEY hhhq@$ip '
+  out=$(ssh -o BatchMode=yes -o ConnectTimeout=8 -i $KEY <SSH用户>@$ip '
     cards=$(nvidia-smi --list-gpus 2>/dev/null | wc -l)
     echo "cards=$cards"
     # 每张卡: 索引/温度/功耗/核心/显存/状态
@@ -24,7 +24,7 @@ print(\"percard=\"+\",\".join(str(int((g.get(\"hashrate\") or 0)/1e12)) for g in
   echo "### $name"
   echo "$out"
 }
-for h in 192.168.2.100:big 192.168.2.115:3070-3 192.168.2.147:3070x4 192.168.2.156:3900xt 192.168.2.178:3070-12 192.168.2.233:3070-15; do
+for h in <IP>:<矿机1> <IP>:<矿机3> <IP>:<矿机4> <IP>:<矿机6> <IP>:<矿机7> <IP>:<矿机8>; do
   check "${h%%:*}" "${h#*:}" &
 done
 wait

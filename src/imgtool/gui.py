@@ -298,7 +298,7 @@ class App(tk.Tk):
                   foreground="#777").grid(row=3, column=3, columnspan=6,
                                           sticky="w", padx=(10, 0), pady=(6, 0))
         ttk.Label(netf, text="网卡留空=自动适配机器上现有的有线网卡 (推荐, 无需知道网卡名); "
-                             "IP 例 192.168.1.50/24; "
+                             "IP 例 <IP>/24; "
                              "DNS 多个用空格/逗号分隔; "
                              "配置按系统写入 (OpenWrt=uci-defaults, Debian=interfaces, "
                              "Ubuntu=netplan, systemd=networkd)",
@@ -490,7 +490,7 @@ class App(tk.Tk):
         ttk.Label(
             mon, foreground="#777", wraplength=880,
             text="Windows 电脑运行 lan-monitor/『局域网矿机监控.exe』, "
-                 "地址填它 (形如 http://192.168.2.100:8788); 代理每 5s 出站上报 "
+                 "地址填它 (形如 http://<IP>:8788); 代理每 5s 出站上报 "
                  "(主机名/卡数/每卡温度·核心·显存/PCI总线/槽位/算力), 远程超频立即生效"
                  "并持久化, 矿工日志存到该 Windows 的 logs\\ 目录; 仅限可信局域网 "
                  "(镜像需有 python3, 概览页可见)").grid(
@@ -1081,7 +1081,7 @@ class App(tk.Tk):
             frm, foreground="#777", wraplength=430,
             text="其余定制 (账户/SSH/网关/DNS/扩容/寿命优化/驱动) 按主窗口"
                  "『定制配置』页当前勾选执行; 网关/DNS 用主窗口固定 IP 一栏的值; "
-                 "每份文件名自带 IP, 如 openwrt_192.168.2.10.img").grid(
+                 "每份文件名自带 IP, 如 openwrt_<IP>.img").grid(
             row=7, column=0, columnspan=3, sticky="w", pady=(8, 0))
 
         # 变量同时挂到 dlg 上 (对话框自包含, 便于测试与复用)

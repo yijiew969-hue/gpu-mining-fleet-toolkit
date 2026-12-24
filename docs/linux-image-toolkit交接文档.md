@@ -2,7 +2,7 @@
 
 > **给谁看**：接手矿队运维/开发的人（不需要懂全部历史，照本文操作即可）。
 > **什么时候读**：接手这套工具、加矿机、改镜像/监控、排查矿队问题时，先读这篇；细节按 §1.5 的指向再深入。
-> **工具夹位置**：`C:\Users\14737\Desktop\linux-image-toolkit\`（⛓ 本机，没进同步盘；本文进了同步盘）。
+> **工具夹位置**：`C:\Users\<Win用户>\Desktop\linux-image-toolkit\`（⛓ 本机，没进同步盘；本文进了同步盘）。
 > **最后更新**：2026-12-24（Hermes 整理，事实均经当日核实）。
 
 ---
@@ -12,7 +12,7 @@
 这套工具夹 = **矿机的「造机器 + 开机自动干活 + 集中看住它」三件套**，全在 Windows 上操作：
 
 ```
- ┌─ Windows 监控机（本机，192.168.2.152 一带）────────────────────┐
+ ┌─ Windows 监控机（本机，<IP> 一带）────────────────────┐
  │                                                                │
  │  ① Linux镜像定制工坊.exe (imgtool)                             │
  │     烧录前把 账户/SSH/IP/驱动/矿工/看门狗/监控代理 烘进整盘镜像   │
@@ -35,7 +35,7 @@
 | **② 母盘 + 矿工库 + 驱动库 + 看门狗** | 矿机操作系统母盘、peakminer 等矿工、NVIDIA 驱动、start.sh/看门狗脚本 | 桌面 `miner-os-trixie-x64-6g.img`；toolkit 的 `miners\` `drivers\` `watchdog\` |
 | **③ 局域网监控（收集端）** | Windows 桌面看板：矿机列表/每卡指标/远程超频/日志收存/电费/矿池占比 | `lan-monitor\`（Python 源码基线）+ `lan-monitor-rust\`（**现生产 exe**） |
 
-**关键数字**（2026-12 口径）：矿机每 **5 秒**上报一次；收集端口 **8788**；拉取扫描端口 **8790**；矿工全矿队 **peakminer 2.22.2**（.101 已升 2.22.3；3900x/5700g 两台跑 SRBMiner）；矿池 **prl-us.kryptex.network:8048（SSL）**；全队 ~**4.0 PH/s / 48 卡**（2026-12-24 实测 3965 TH/s；其中 3070x4/3070-15 两台当晚 ~18:30 起离线——3070-12 已于 21:52 恢复——按最后已知值计，在线 7 台 ≈2.3 PH/s）。
+**关键数字**（2026-12 口径）：矿机每 **5 秒**上报一次；收集端口 **8788**；拉取扫描端口 **8790**；矿工全矿队 **peakminer 2.22.2**（<IP> 已升 2.22.3；<矿机5>/<矿机9> 两台跑 SRBMiner）；矿池 **prl-us.kryptex.network:8048（SSL）**；全队 ~**4.0 PH/s / 48 卡**（2026-12-24 实测 3965 TH/s；其中 <矿机4>/<矿机8> 两台当晚 ~18:30 起离线——<矿机7> 已于 21:52 恢复——按最后已知值计，在线 7 台 ≈2.3 PH/s）。
 
 ---
 
@@ -82,7 +82,7 @@
 
 ## 2. 目录与文件地图
 
-### 2.1 工具夹（`C:\Users\14737\Desktop\linux-image-toolkit\`）
+### 2.1 工具夹（`C:\Users\<Win用户>\Desktop\linux-image-toolkit\`）
 
 ```
 linux-image-toolkit/
@@ -136,15 +136,15 @@ linux-image-toolkit/
 
 | 路径 | 是什么 |
 |---|---|
-| `C:\Users\14737\Desktop\miner-os-trixie-x64-6g.img` | **母盘**（6GB，Debian Trixie 13；已升级到矿队规格：peakminer 2.22.2 扁平布局 + 完整看门狗 + agent + 离线 deb + r8125.ko + DHCP 网络配置） |
+| `C:\Users\<Win用户>\Desktop\miner-os-trixie-x64-6g.img` | **母盘**（6GB，Debian Trixie 13；已升级到矿队规格：peakminer 2.22.2 扁平布局 + 完整看门狗 + agent + 离线 deb + r8125.ko + DHCP 网络配置） |
 | `D:\temp\img-backup\miner-os-trixie-x64-6g.img.bak-20261206` | 母盘升级前备份（旧栈：HK 池/2.19.x/最小看门狗） |
 | `D:\BaiduSyncdisk\Hermes备份同步\矿机运行状态说明.md` | **每台机器台账**（硬件/软件/OC/已知问题）；「当前快照」节可由 `fleet_status_gen.py` 自动刷新 |
 | `D:\BaiduSyncdisk\Hermes备份同步\项目文档\矿机与下载机\矿机镜像与监控系统说明.md` | 镜像+监控最全说明（含 BIOS 设置、首启机制、历史事故） |
-| `C:\Users\14737\Desktop\miner-fleet\` | 矿机集群工具集 **git 仓库**（docs\故障排查清单.md、Xid错误对照.md、miners\ 约定） |
-| `C:\Users\14737\`（桌面用户目录） | 历史补丁/运维脚本：`img_patch_full.py` `fix_image_upload.py` `fix_symlink2.py` `select_debs.py` `download_debs.py` `embed_debs.py` `verify_debs.py` `deb_plan.json` `debs\`(42 deb) `imgtool-timefix` `deploy_netconsole.py` `netconsole_listener.py` `netconsole\` `flash_range.py` `verify_flash.py` `fix_usb_grub.py` `pm2192.bin` 等（详见《矿机镜像与监控系统说明》§七） |
-| `C:\Users\14737\AppData\Local\hermes\scripts\` | Hermes 侧自动化：`miner_failover.py`（矿池自动切换阶梯）、`fleet_alert.py`（静默巡检告警）+ 各自 state.json |
-| **GitHub** | **`https://github.com/yijiew969-hue/linux-image-toolkit`**（2026-12-24 上传，public）：工具夹整套的脱敏镜像——米家令牌在库外（mienergy/session.json）、`drivers/*.run`（442MB>GitHub 单文件限制）、logs/备份/归档/target 不进库；**矿池钱包地址经 git clean filter 脱敏为 `<PRL钱包>`**（本地工作区保留真值，克隆下来是脱敏版）；`docs/` 内含本文与《矿机镜像与监控系统说明》副本 |
-| `C:\Users\14737\Desktop\项目文档` | junction → 百度同步盘 `项目文档\`（跨设备同步） |
+| `C:\Users\<Win用户>\Desktop\miner-fleet\` | 矿机集群工具集 **git 仓库**（docs\故障排查清单.md、Xid错误对照.md、miners\ 约定） |
+| `C:\Users\<Win用户>\`（桌面用户目录） | 历史补丁/运维脚本：`img_patch_full.py` `fix_image_upload.py` `fix_symlink2.py` `select_debs.py` `download_debs.py` `embed_debs.py` `verify_debs.py` `deb_plan.json` `debs\`(42 deb) `imgtool-timefix` `deploy_netconsole.py` `netconsole_listener.py` `netconsole\` `flash_range.py` `verify_flash.py` `fix_usb_grub.py` `pm2192.bin` 等（详见《矿机镜像与监控系统说明》§七） |
+| `C:\Users\<Win用户>\AppData\Local\hermes\scripts\` | Hermes 侧自动化：`miner_failover.py`（矿池自动切换阶梯）、`fleet_alert.py`（静默巡检告警）+ 各自 state.json |
+| **GitHub** | **`https://github.com/yijiew969-hue/linux-image-toolkit`**（2026-12-24 上传，public）：工具夹整套的脱敏镜像。**脱敏全经 git clean filter**（本地工作区保留真值，克隆/下载得到占位符版）：米家令牌在库外（mienergy/session.json）、钱包地址→`<PRL钱包>`、SSH 账密→`<SSH用户>`、Win 路径→`<Win用户>`、内网 IP→`<IP>`、MAC→`<MAC>`、矿机主机名→`<矿机N>`/`<Win主机>`；`drivers/*.run`（442MB>GitHub 单文件限制）与 logs/备份/归档/target 不进库；`docs/` 内含本文与《矿机镜像与监控系统说明》副本 |
+| `C:\Users\<Win用户>\Desktop\项目文档` | junction → 百度同步盘 `项目文档\`（跨设备同步） |
 | skill `gpu-mining-fleet-monitoring` | 全部操作规程与踩坑（含 `references\fleet-baseline-2026-12.md`、`scripts\mijia_plug_cold_revive.py`） |
 
 ---
@@ -162,7 +162,7 @@ linux-image-toolkit/
 
 ```
 python -m imgtool analyze <镜像>
-python -m imgtool customize <镜像> --user admin --password <密码> --ssh --ip 192.168.1.50/24 ...
+python -m imgtool customize <镜像> --user admin --password <密码> --ssh --ip <IP>/24 ...
 python -m imgtool batch <源镜像> --subnet 192.168.2.x --start 10 --count 5 --user admin ... \
     --hostname rig --expand --usb-opt -o ./batch-out      # 批量: rig-10/rig-11…
 # 挖矿部署参数: --mine-bin miners/peakminer/peakminer --pool stratum+ssl://prl-us.kryptex.network:8048 \
@@ -187,7 +187,7 @@ python -m imgtool batch <源镜像> --subnet 192.168.2.x --start 10 --count 5 --
 | 要改什么 | 改哪里 | 怎么生效 |
 |---|---|---|
 | **矿池节点** | 矿机 `/opt/miner/start.sh` 的 `POOL=`（**不是** `/opt/miner/peakminer/start.sh`） | `sed` 替换后 `sudo systemctl restart imgtool-minerd`。全队统一 **prl-us**（prl-hk 从矿机房完全不通，事故会伪装成硬件故障：在线、卡好、利用率 0、池双 0） |
-| **升级矿工** | ① `miners/<名>/` 放新二进制（供以后刷镜）② 逐台替换 `/opt/miner/` 下的二进制 | 矿机间常不互通，二进制经 Windows 中转两跳。升级前按「卡代」过滤 release notes（30 系对 50 系专用改动零收益）；.101 类 apt/自编译混装机先核对 `libcuda.so.1` 指向 == 内核模块版本，否则 BDF 模式报 "CUDA enumeration returned 0 GPUs" |
+| **升级矿工** | ① `miners/<名>/` 放新二进制（供以后刷镜）② 逐台替换 `/opt/miner/` 下的二进制 | 矿机间常不互通，二进制经 Windows 中转两跳。升级前按「卡代」过滤 release notes（30 系对 50 系专用改动零收益）；<IP> 类 apt/自编译混装机先核对 `libcuda.so.1` 指向 == 内核模块版本，否则 BDF 模式报 "CUDA enumeration returned 0 GPUs" |
 | **超频（烘焙）** | imgtool 挖矿部署页 → start.sh 内 `nvidia-smi -lgc/-lmc/-pl` 逐卡执行 | 看门狗每次重启自动重放；负值=降频省电 |
 | **超频（运行时）** | 面板选中矿机 → 填参数 → 「应用到所选矿机」 | 立即逐卡生效 + 写矿机 `/etc/imgtool-oc.conf`（**优先于烘焙值**，重启沿用，远程改参持久化）；日志 `/tmp/imgtool-oc.log` |
 | **看门狗行为** | `watchdog\imgtool-miner-watchdog` → 注入 `/usr/local/sbin/` | 见 §3.4 |
@@ -274,7 +274,7 @@ pyinstaller --noconfirm --onefile --windowed --name "Linux镜像定制工坊" \
 
 **整台不上报**（按序）：
 1. 矿机 IP ping 通？（Windows 上 ping 失败可能收到的是**本机 ARP 的 ICMP**，不算数；硬判据 `echo > /dev/tcp/<ip>/22`）
-2. SSH 能进？（Debian 矿机 `hhhq@<ip>` + 密钥 `~/.ssh/id_5700g`；5700g 用 **root** + 同一密钥）
+2. SSH 能进？（Debian 矿机 `<SSH用户>@<ip>` + 密钥 `~/.ssh/id_<矿机9>`；<矿机9> 用 **root** + 同一密钥）
 3. `systemctl status imgtool-agent` + `journalctl -u imgtool-agent`
 4. `IMGTOOL_AGENT_SERVER` 配置对不对（server.conf drop-in）
 5. 收集端 8788 在听？矿机与收集端同网段？
@@ -282,14 +282,14 @@ pyinstaller --noconfirm --onefile --windowed --name "Linux镜像定制工坊" \
 
 **在线但 0 卡 / 无算力**：
 - 时钟回跳（timefix 没跑在 agent 前）→ `systemctl restart imgtool-agent`；
-- NVML 库/内核模块版本错配（apt 驱动包 vs 自编译模块混装）→ 上机跑 `nvidia-smi`，报 mismatch 就对齐 `libnvidia-ml.so.1`（.101 先例）；
+- NVML 库/内核模块版本错配（apt 驱动包 vs 自编译模块混装）→ 上机跑 `nvidia-smi`，报 mismatch 就对齐 `libnvidia-ml.so.1`（<IP> 先例）；
 - 驱动没装好 → `cat /var/lib/imgtool-gpu-installed`、`gpu-install.log`、`ls -l /lib/modules/$(uname -r)/build`。
 
 **面板缺卡/功率但算力正常** = agent 的 gpu_list() 靠 nvidia-smi，先上机验证 nvidia-smi（§4.3 第二条）。
 
 ### 4.4 其他机侧机制
 
-- **netconsole**（死前最后遗言）：矿机内核日志 UDP 6666 推到 `C:\Users\14737\netconsole_listener.py` → `netconsole\<ip>.log`；部署脚本 `deploy_netconsole.py`（网卡名自动探测，矿机侧是 `enp2s0` 不是 eth0；目标 MAC 写死，换网卡要同步改）。「静默死亡」类故障靠它定性（正常关机 vs 断电 vs 死机）。
+- **netconsole**（死前最后遗言）：矿机内核日志 UDP 6666 推到 `C:\Users\<Win用户>\netconsole_listener.py` → `netconsole\<ip>.log`；部署脚本 `deploy_netconsole.py`（网卡名自动探测，矿机侧是 `enp2s0` 不是 eth0；目标 MAC 写死，换网卡要同步改）。「静默死亡」类故障靠它定性（正常关机 vs 断电 vs 死机）。
 - **U 盘写入友好**：矿工日志经代理存到 Windows，配合磁盘寿命优化（journald 进内存、/tmp 与 /var/log tmpfs、noatime、禁 swap、屏蔽 apt 定时器）→ 稳态下 U 盘只剩每次开机 KB 级写入；首启驱动编译约 200MB 一次性写入属例外。
 - **U 盘矿机通病**：大块写入可能掉线（SM328x 主控实测两次）；「GPU lost + 软重启卡死」的机器断电才救得回来（§7）。
 
@@ -304,7 +304,7 @@ pyinstaller --noconfirm --onefile --windowed --name "Linux镜像定制工坊" \
 | **Rust 版 `lanmon.exe`** | ★ **现生产收集端**（2026-12-20 起常驻，端口 8788） | `lan-monitor-rust\`；egui 界面；**同一套协议/行为/口径**，矿机 agent 无感；运行状态文件全落在 `target\release\` 旁边（logs/、pull.log、cols.json、energy*.json、hs_units.json），与 Python 版目录完全隔离；首次启动自动从 `..\lan-monitor` 只读复制用户配置 |
 | **Python 版 `minermon.py`** | 源码基线 + 备份（Tkinter + Apple HIG 主题） | `lan-monitor\`；`启动监控.bat` 有单实例守卫（8788 被占即退出，crash.log 里 12-22 那条就是让位退出，不是故障）；exe 副本在但生产不跑它 |
 | 旧 Web 层（Flask 8789） | **已归档**（`_archive_web_20261027\`） | 旧文档里「启动Web监控.bat / 8789」的说法已过时 |
-| 8799 端口 | 不是监控 | 是 `C:\Users\14737\mienergy\powermap\server.py`（米家功率拓扑服务，另一套东西） |
+| 8799 端口 | 不是监控 | 是 `C:\Users\<Win用户>\mienergy\powermap\server.py`（米家功率拓扑服务，另一套东西） |
 
 两版可并存（端口错开即可，`--port`）。**协议兼容契约**（改任何一边都要守）：`POST /report` → `{commands:[…]}`（重投语义/幂等标记逐条一致）；`GET /` → 全量快照 JSON（rows 37 键逐键对齐，`fleet_status_gen.py` 等脚本直接依赖）；`GET /api/pool`、`POST /api/remove|reboot|shutdown|history` 同形状；矿机侧 `GET /api`（拉取）与 `POST /cmd`（指令）口径一致。
 
@@ -341,8 +341,8 @@ python minermon.py --selftest
 ### 5.4 数据核对口径（判断「矿队到底什么状态」）
 
 1. **唯一权威 = 收集端 `GET /` 的 rows**（agent push，活行 age 3-4s）；`fleet_status_gen.py` / `miner_failover.py` / `fleet_alert.py` 全读它。
-2. **别只看面板行**：st.json 面板行 ≠ 全矿队（曾有 .100/.101 正常上报但不在旧快照里）；核对真实状态 = rows + `lan-monitor-rust\target\release\logs\` + 路由器 conntrack（SSH root@192.168.2.1，密钥 id_5700g；`/proc/net/nf_conntrack` 看池流量走没走 VPS 专用隧道）。
-3. **别信 ping 和网口灯**（§4.3）；**别被 pull.log 误导**（.156 离线时它刷「拉取失败」像全网挂了）。
+2. **别只看面板行**：st.json 面板行 ≠ 全矿队（曾有 <IP>/<IP> 正常上报但不在旧快照里）；核对真实状态 = rows + `lan-monitor-rust\target\release\logs\` + 路由器 conntrack（SSH root@<IP>，密钥 id_<矿机9>；`/proc/net/nf_conntrack` 看池流量走没走 VPS 专用隧道）。
+3. **别信 ping 和网口灯**（§4.3）；**别被 pull.log 误导**（<IP> 离线时它刷「拉取失败」像全网挂了）。
 4. 汇报「各机算力+超频参数」不要只读面板（面板没有实测频率和 OC 配置）：每台 SSH 打 `127.0.0.1:4068/summary` + `/etc/imgtool-oc.conf` + `/etc/imgtool-oc-penalty`，配置≠实测，用 API 的 `core_clock_mhz` 反证。
 
 ### 5.5 改监控端 / 重打包
@@ -363,53 +363,53 @@ python minermon.py --selftest
 | `fleet_alert.py` | 同上（静默 cron） | 巡检告警：离线/卡数少于基线/算力<基线80%（连续2次）/health bad/卡≥85℃；Xid 只报**增量**（首轮记基线，state JSON 跨 tick）；正常时输出空=不发消息 |
 | `fleet_status_gen.py` | `lan-monitor\` | 刷新 `..\矿机运行状态说明.md` 的「当前快照」节（`--dry-run` 只打印）；EXPECT 表判「缺卡」 |
 | 米家插座冷断电 | skill `scripts\mijia_plug_cold_revive.py` | `python <mienergy venv python> scripts\mijia_plug_cold_revive.py <did> <名字关键字> [断电秒]`；先 get_devices 核对 did↔名字不符即中止。**2026-12-22 起用户指令：暂停一切动插座的行为**（冷断电复活暂停、上电改手动）；旧 did↔名映射作废，查全表跑该脚本 |
-| netconsole 接收端 | `C:\Users\14737\netconsole_listener.py` | UDP 6666 落盘；机器重启后需手动再起 |
+| netconsole 接收端 | `C:\Users\<Win用户>\netconsole_listener.py` | UDP 6666 落盘；机器重启后需手动再起 |
 
 ---
 
 ## 6. 矿队快照与访问速查（2026-12-24 晚实测口径）
 
 > 实时状态看收集端 `GET /` rows；逐台硬件/OC 台账看 `..\矿机运行状态说明.md`（快照已由 fleet_status_gen.py 刷到 12-24）；最新基线看 skill `references\fleet-baseline-2026-12.md`。
-> **矿队在流动**（用户频繁挪卡/改名/换 IP）：12-24 实测 3900xt 在 .121（4 卡 PeakMiner 409 TH/s）、.156 无行、.101 扩到 4 卡 676 TH/s、5700g 4 卡 263 TH/s、三台 3070 机 ~18:30 起离线。本表记**访问方式与稳定怪癖**；卡数/名字/算力以面板为准。
+> **矿队在流动**（用户频繁挪卡/改名/换 IP）：12-24 实测 <矿机6> 在 <IP>（4 卡 PeakMiner 409 TH/s）、<IP> 无行、<IP> 扩到 4 卡 676 TH/s、<矿机9> 4 卡 263 TH/s、三台 3070 机 ~18:30 起离线。本表记**访问方式与稳定怪癖**；卡数/名字/算力以面板为准。
 
 ### 6.1 机器表（访问方式 + 怪癖）
 
 | IP | 名 | 卡/矿工 | 访问 | 怪癖备忘 |
 |---|---|---|---|---|
-| 192.168.2.100 | big | 9 卡槽位（8×3070L+5050）；**12-24 只报 6 卡**（417 TH/s） | `hhhq@` 密码 hhhq 或密钥 | 0D 位历史不枚举；DEFAULT_WALLET 钱包就是它的；带降频惩罚（penalty_gpu/penalty_global） |
-| 192.168.2.101 | 5070ti | **4 卡**（12-24 实测 676 TH/s，从 2 卡扩容），peakminer **2.22.3** | 密钥 | apt/自编译混装机：libcuda/libnvidia-ml 三件套已对齐 610.57.04，580 apt 包已 hold；GSP 固件丢过→已有 `imgtool-nvidia-fw-heal.service` 开机自愈 |
-| 192.168.2.115 | 3070-3 | 8 卡槽位、**现挖 5 卡**（03/04/05 三卡硬件阵亡，348 TH/s） | 密钥 | 三卡同槽位齐死→疑 riser/供电线/PSU 轨；**没配来电自启**，断电后要用 WoL（`wol.py`，MAC 00:e0:0d:02:4a:d2） |
-| 192.168.2.121 | **3900xt**（原名 3900x） | **4 卡 PeakMiner 2.22.2**（12-24，409 TH/s，fixed 2850/1750×3 + 显存 810） | 密钥 | 旧 3900x = 5050+5060Ti SRBMiner 是历史（SRB 不打印身份行→矿池列靠 agent 从 cmdline 取）；**名字/卡数会漂移，以面板为准** |
-| 192.168.2.147 | 3070x4 | 8×3070M（最后已知 520 TH/s；**12-24 ~18:30 起离线**，TCP 22 不通） | 密钥 | 0b:00.0 弱体质卡（Xid 13 惯犯），全局偏移前要单卡降 |
-| 192.168.2.156 | 3900xt（旧） | **收集端无行**（12-20 起离线/摘除） | 密钥 | B 板惯犯：2F=头号嫌疑（riser/供电线/B 板供电三处检修欠账）；「GPU lost+软重启卡死」=直接冷断电；摘卡姿势=冷断电后**趁健康** sysfs remove；摘除不跨重启 |
-| 192.168.2.178 | 3070-12 | 8×3070M（557 TH/s；**12-24 18:29 正常关机、21:52 恢复上线**） | 密钥 | PCI 枚举 9 / 识别 8（旧疾）；**磁盘为 10-17 构建的 3070-15 镜像**（SSH host key 变过），当晚已把 name-conf/hostname/矿池 worker 改回 3070-12；主交换机原网口不 link（NIC 不亮灯），现接二级交换机 |
-| 192.168.2.233 | 3070-15 | 8×3070M（最后已知 557；**12-24 ~18:30 起离线**，TCP 22 不通） | 密钥 | 稳定 |
-| 192.168.10.160 | 5700g | **4 卡 263 TH/s**（12-24 实测；旧登记写单卡 5050，以面板为准） | **root@** + `~/.ssh/id_5700g`（没有 hhhq 用户） | 服务名 `miner`；4068 API 常返回 0；收集端行 key=IP（老 agent 无 MAC） |
-| 192.168.2.210 | 4080s (DESKTOP-CGDAGTN) | 1×4080S，**WSL Ubuntu-22.04 内 peakminer**（~216 TH/s） | Windows 本机 | 见 §6.3 专段 |
-| 192.168.2.177 | ai-server | 7900 XTX（QTC/krig）；12-24 面板 0 TH/s / 0 卡 | 见 AI 服务器档案 | 也在收集端 rows 里；krig 面板不解析 |
-| 192.168.2.1 | 路由器 | OpenWrt + PassWall2 | root@ + id_5700g | DNS 链/矿池流量隧道/conntrack 都在这查 |
+| <IP> | <矿机1> | 9 卡槽位（8×3070L+5050）；**12-24 只报 6 卡**（417 TH/s） | `<SSH用户>@` 密码 <SSH用户> 或密钥 | 0D 位历史不枚举；DEFAULT_WALLET 钱包就是它的；带降频惩罚（penalty_gpu/penalty_global） |
+| <IP> | <矿机2> | **4 卡**（12-24 实测 676 TH/s，从 2 卡扩容），peakminer **2.22.3** | 密钥 | apt/自编译混装机：libcuda/libnvidia-ml 三件套已对齐 610.57.04，580 apt 包已 hold；GSP 固件丢过→已有 `imgtool-nvidia-fw-heal.service` 开机自愈 |
+| <IP> | <矿机3> | 8 卡槽位、**现挖 5 卡**（03/04/05 三卡硬件阵亡，348 TH/s） | 密钥 | 三卡同槽位齐死→疑 riser/供电线/PSU 轨；**没配来电自启**，断电后要用 WoL（`wol.py`，MAC <MAC>） |
+| <IP> | **<矿机6>**（原名 <矿机5>） | **4 卡 PeakMiner 2.22.2**（12-24，409 TH/s，fixed 2850/1750×3 + 显存 810） | 密钥 | 旧 <矿机5> = 5050+5060Ti SRBMiner 是历史（SRB 不打印身份行→矿池列靠 agent 从 cmdline 取）；**名字/卡数会漂移，以面板为准** |
+| <IP> | <矿机4> | 8×3070M（最后已知 520 TH/s；**12-24 ~18:30 起离线**，TCP 22 不通） | 密钥 | 0b:00.0 弱体质卡（Xid 13 惯犯），全局偏移前要单卡降 |
+| <IP> | <矿机6>（旧） | **收集端无行**（12-20 起离线/摘除） | 密钥 | B 板惯犯：2F=头号嫌疑（riser/供电线/B 板供电三处检修欠账）；「GPU lost+软重启卡死」=直接冷断电；摘卡姿势=冷断电后**趁健康** sysfs remove；摘除不跨重启 |
+| <IP> | <矿机7> | 8×3070M（557 TH/s；**12-24 18:29 正常关机、21:52 恢复上线**） | 密钥 | PCI 枚举 9 / 识别 8（旧疾）；**磁盘为 10-17 构建的 <矿机8> 镜像**（SSH host key 变过），当晚已把 name-conf/hostname/矿池 worker 改回 <矿机7>；**主交换机原口 link 闪断**（直连时每 5-10 秒 down/up 一轮、双灯齐闪，17 分钟 carrier_changes 22 次），现接二级交换机稳定 |
+| <IP> | <矿机8> | 8×3070M（最后已知 557；**12-24 ~18:30 起离线**，TCP 22 不通） | 密钥 | 稳定 |
+| <IP> | <矿机9> | **4 卡 263 TH/s**（12-24 实测；旧登记写单卡 5050，以面板为准） | **root@** + `~/.ssh/id_<矿机9>`（没有 <SSH用户> 用户） | 服务名 `miner`；4068 API 常返回 0；收集端行 key=IP（老 agent 无 MAC） |
+| <IP> | <矿机10> (<Win主机>) | 1×4080S，**WSL Ubuntu-22.04 内 peakminer**（~216 TH/s） | Windows 本机 | 见 §6.3 专段 |
+| <IP> | <AI服务器> | 7900 XTX（QTC/krig）；12-24 面板 0 TH/s / 0 卡 | 见 AI 服务器档案 | 也在收集端 rows 里；krig 面板不解析 |
+| <IP> | 路由器 | OpenWrt + PassWall2 | root@ + id_<矿机9> | DNS 链/矿池流量隧道/conntrack 都在这查 |
 
-**SSH 通道通式**：Debian/Ubuntu 矿机 `hhhq@<ip>` + `~/.ssh/id_5700g`（root@ 反而不行）；Windows 侧用 plink/pscp（`矿机运维交接-20261025.md` §八有命令模板）。
+**SSH 通道通式**：Debian/Ubuntu 矿机 `<SSH用户>@<ip>` + `~/.ssh/id_<矿机9>`（root@ 反而不行）；Windows 侧用 plink/pscp（`矿机运维交接-20261025.md` §八有命令模板）。
 
 ### 6.2 命名与身份陷阱
 
-- **3900x / 3900xt / 5700g 三台名字极像、配置全不同**（且**名字会迁移**：12-24 实测 .121 上报为 3900xt 4 卡、.156 无行、5700g 4 卡）——用户报机型必须落到 IP；只知道配置特征时先全网扫卡型：`nvidia-smi --query-gpu=name --format=csv,noheader | sort | uniq -c`。
-- 用户会用「那个插了 5060ti 的」「3900xt」指代某台，先按 IP 确认再动手。
+- **<矿机5> / <矿机6> / <矿机9> 三台名字极像、配置全不同**（且**名字会迁移**：12-24 实测 <IP> 上报为 <矿机6> 4 卡、<IP> 无行、<矿机9> 4 卡）——用户报机型必须落到 IP；只知道配置特征时先全网扫卡型：`nvidia-smi --query-gpu=name --format=csv,noheader | sort | uniq -c`。
+- 用户会用「那个插了 5060ti 的」「<矿机6>」指代某台，先按 IP 确认再动手。
 - **显卡身份只记 UUID 不记槽位**（用户频繁挪卡换槽；槽位/BDF/index 随插拔失效）：名册 = `项目文档\显卡UUID名册.csv`，脚本断言一律 `--query-gpu=uuid`。
 
-### 6.3 特殊机：.210（4080s，Windows+WSL）
+### 6.3 特殊机：<IP>（<矿机10>，Windows+WSL）
 
-- 生产矿工 = **WSL 内** peakminer（`/home/hhhq/prl/start.sh`，池 prl-us，worker 4080s）；**WSL 进程在 Windows tasklist/nvidia-smi 完全不可见（只显 vmmem），排查必须 `wsl ps aux`**。
-- 常驻方案 v2（2026-12-21）：Windows 计划任务 `MinerWslHolder4080S`（S4U 无头 + Boot/5min/Logon 三触发 + ExecutionTimeLimit=0）跑 `wsl.exe … holder_loop.sh`（flock 单实例 + 30s 自愈 + 挖矿开关 `/home/hhhq/prl/.mining_on` + Windows 侧显存锁 810 重放）。
+- 生产矿工 = **WSL 内** peakminer（`/home/<SSH用户>/prl/start.sh`，池 prl-us，worker <矿机10>）；**WSL 进程在 Windows tasklist/nvidia-smi 完全不可见（只显 vmmem），排查必须 `wsl ps aux`**。
+- 常驻方案 v2（2026-12-21）：Windows 计划任务 `MinerWslHolder4080S`（S4U 无头 + Boot/5min/Logon 三触发 + ExecutionTimeLimit=0）跑 `wsl.exe … holder_loop.sh`（flock 单实例 + 30s 自愈 + 挖矿开关 `/home/<SSH用户>/prl/.mining_on` + Windows 侧显存锁 810 重放）。
 - 桌面 `开始挖矿.bat` / `停止挖矿.bat` 手动切换（停止=rm 开关文件+解锁回游戏档；**810 显存锁是挖矿档不是故障**，停矿必须 -rmc 解锁否则游戏降频）。
-- 面板行 key=WSL NAT IP（每次 VM 启动变，172.18.x→172.20.x），旧行自然淡出；health「PCI 上找不到显卡」是 WSL 误报，无视。
+- 面板行 key=WSL NAT IP（每次 VM 启动变，<IP>.18.x→<IP>.20.x），旧行自然淡出；health「PCI 上找不到显卡」是 WSL 误报，无视。
 - WSL 坑：重启 distro 用 `wsl --shutdown` 别用 `--terminate`（terminate 后 NVML "GPU access blocked" 不恢复）；`&` 后台作业会留同名子 shell，别被进程数吓到。
 
 ### 6.4 矿池与算力口径
 
-- 池：**prl-us.kryptex.network:8048（SSL）**，worker = `钱包.$(hostname)`；母盘 DEFAULT_WALLET = big 的 <PRL钱包>（全名看矿机 `/opt/miner/start.sh`）。
+- 池：**prl-us.kryptex.network:8048（SSL）**，worker = `钱包.$(hostname)`；母盘 DEFAULT_WALLET = <矿机1> 的 <PRL钱包>（全名看矿机 `/opt/miner/start.sh`）。
 - **prl-hk 从矿机房完全不通**（用户定死口径「都改成 us」）；判别：矿工日志 `TLS handshake … timed out` + 池 API worker offline + `openssl s_client` 对 hk 全卡 Connecting。**从 Windows 测 prl-hk 是通的（本机有代理），不能拿 Windows 结果代表矿机**。
-- 算力基线（判「掉了」要比同档位历史值）：3070M 八卡 470-560 TH/s；3900xt 五卡≈323 / 四卡≈238；5060Ti 单卡 offset+150≈97-101 TH/s、fixed 2400≈87；5050≈53；4080S≈219-232。**基线必须跟着 OC 改动更新**，否则把调优后的正常值当故障。
+- 算力基线（判「掉了」要比同档位历史值）：3070M 八卡 470-560 TH/s；<矿机6> 五卡≈323 / 四卡≈238；5060Ti 单卡 offset+150≈97-101 TH/s、fixed 2400≈87；5050≈53；4080S≈219-232。**基线必须跟着 OC 改动更新**，否则把调优后的正常值当故障。
 - 挖矿流量走美国 VPS（95.169.15.9）出口是矿队铁律（krig/peakminer 两条路无例外；验证看路由器 conntrack）。
 
 ---
@@ -429,7 +429,7 @@ python minermon.py --selftest
 | 换二进制报 Text file busy | 子进程残留 → `pkill -x` 全实例 | §3.5 |
 | 全队算力空+池 disconnected | 路由器 DNS（PassWall2/xray 15353） | baseline 追加9 |
 | 某台池列一直 `-` | SRBMiner 不打印身份行 → 看 agent 是否从 cmdline 上报 identity | skill Always-on #2 |
-| 4080s「miner 起了又死、无声无息」 | `pgrep holder_loop` 看常驻会话；`schtasks /query /tn MinerWslHolder4080S` | §6.3 |
+| <矿机10>「miner 起了又死、无声无息」 | `pgrep holder_loop` 看常驻会话；`schtasks /query /tn MinerWslHolder4080S` | §6.3 |
 | 首启黑屏 | 黑屏≠没启动（consoleblank=0 已进镜像），按回车应唤出 login | baseline 追加2 |
 | 新板不上线 | U 盘 EFI 分区 `NETFIX.TXT`；RTL8125 已烘 r8125.ko；更怪网卡插 USB 千兆 | §3.2 |
 | 静默死亡（无关机记录） | netconsole 最后遗言定性：断电 vs 死机 vs 根盘掉线 | §4.4 |
@@ -453,6 +453,7 @@ python minermon.py --selftest
 | 日期 | 变更 |
 |---|---|
 | 2026-12-24 | 初版：整理 linux-image-toolkit 全流程交接（镜像定制 / 上机自动汇报 / 监控软件运作 / 矿队快照 / 排查速查）；同步更新 _INDEX.md 与《矿机运行状态说明.md》头部收集端口径 |
-| 2026-12-24（当日二刷） | §0/§6 改为 12-24 晚实测口径：矿队漂移（.121=3900xt 4 卡、.101 扩到 4 卡、.156 无行、5700g 4 卡、三台 3070 机 ~18:30 起离线 TCP22 不通）；台账快照用 fleet_status_gen.py 刷新，其 NOTES/EXPECT 同步修正 |
+| 2026-12-24（当日二刷） | §0/§6 改为 12-24 晚实测口径：矿队漂移（<IP>=<矿机6> 4 卡、<IP> 扩到 4 卡、<IP> 无行、<矿机9> 4 卡、三台 3070 机 ~18:30 起离线 TCP22 不通）；台账快照用 fleet_status_gen.py 刷新，其 NOTES/EXPECT 同步修正 |
 | 2026-12-24（GitHub 上传） | 上传 GitHub 镜像 `yijiew969-hue/linux-image-toolkit`：钱包地址经 clean filter 脱敏为 `<PRL钱包>`（mining.py/start.sh/docs，本地工作区保留真值）；米家令牌（库外）/drivers .run（超 100MB）/日志备份归档（运行数据）不进库 |
-| 2026-12-24（当晚三刷） | 3070-12（.178）18:29:52 与 3070-15（18:29:57）一同正常关机（netconsole 遗言 + 插排「3070-15-12」2176→401→0W，停机 ~3h），3070x4（.147）18:43  likewise；21:26:58 上电、21:52 起来——**主交换机原网口不 link（NIC 不亮灯），改接二级交换机后上线**。该机磁盘为 10-17 构建的 3070-15 镜像（SSH host key 变更、hostname/矿池 worker/name-conf 全是 3070-15，与 MAC .48:df/IP .178/面板 3070-12 不符）：已把 name-conf/hostnamectl//etc/hosts/worker 改回 3070-12 并重启 agent+minerd，矿池 worker 现为 <PRL钱包>/3070-12，面板 557 TH/s 8 卡、插排 1018W。**待办：3070-15（.233）上线时核对其自报身份——若也是 3070-12 说明两块盘对调过** |
+| 2026-12-24（四刷·二层脱敏） | GitHub 镜像全文件挂 clean filter：<SSH用户>→`<SSH用户>`、<Win用户>→`<Win用户>`、内网 IP→`<IP>`、MAC→`<MAC>`、矿机主机名→`<矿机N>`/`<Win主机>`（本地工作区仍真值，工具行为不变） |
+| 2026-12-24（当晚三刷） | <矿机7>（<IP>）18:29:52 与 <矿机8>（18:29:57）一同正常关机（netconsole 遗言 + 插排「<矿机8>-12」2176→401→0W，停机 ~3h），<矿机4>（<IP>）18:43  likewise；21:26:58 上电、21:52 起来——**主交换机原口 link 闪断（直连时每 5-10 秒 down/up 一轮，NIC 双灯齐闪；改接二级交换机后 link 稳定、carrier_changes 不再增长）**。该机磁盘为 10-17 构建的 <矿机8> 镜像（SSH host key 变更、hostname/矿池 worker/name-conf 全是 <矿机8>，与 MAC .48:df/IP <IP>/面板 <矿机7> 不符）：已把 name-conf/hostnamectl//etc/hosts/worker 改回 <矿机7> 并重启 agent+minerd，矿池 worker 现为 <PRL钱包>/<矿机7>，面板 557 TH/s 8 卡、插排 1018W。**待办：<矿机8>（<IP>）上线时核对其自报身份——若也是 <矿机7> 说明两块盘对调过** |

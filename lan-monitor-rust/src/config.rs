@@ -54,7 +54,7 @@ pub fn energy_base_path() -> PathBuf {
 pub fn mi_energy_dir() -> PathBuf {
     std::env::var("MI_ENERGY_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(r"C:\Users\14737\mienergy"))
+        .unwrap_or_else(|_| PathBuf::from(r"C:\Users\<Win用户>\mienergy"))
 }
 
 /// 功率拓扑配置 (计费勾选名单的唯一真相, 与 Python 版 powermap_ui 共享)。
@@ -72,7 +72,7 @@ pub fn seed_dir() -> PathBuf {
     // 依次尝试: exe 旁边的 ../lan-monitor (成品摆放方式), 开发目录固定路径
     for cand in [
         app_dir().join("..").join("lan-monitor"),
-        PathBuf::from(r"C:\Users\14737\Desktop\linux-image-toolkit\lan-monitor"),
+        PathBuf::from(r"C:\Users\<Win用户>\Desktop\linux-image-toolkit\lan-monitor"),
     ] {
         if cand.join("minermon.py").is_file() {
             return cand;

@@ -643,14 +643,14 @@ mod tests {
     fn test_parse_identity_peakminer() {
         let id = parse_identity(&lines(&[
             "noise line",
-            "INFO peakminer/2.19.2 — coin=pearl wallet=prl1abc.../3070-3 worker= xxx",
-            "INFO peakminer/2.19.2 — coin=pearl wallet=prl1xyz/3070-3",
+            "INFO peakminer/2.19.2 — coin=pearl wallet=prl1abc.../<矿机3> worker= xxx",
+            "INFO peakminer/2.19.2 — coin=pearl wallet=prl1xyz/<矿机3>",
             "pool prl-us.kryptex.network:8048",
         ]))
         .unwrap();
         assert_eq!(id.coin, "pearl");
         assert_eq!(id.wallet, "prl1xyz");
-        assert_eq!(id.worker, "3070-3");
+        assert_eq!(id.worker, "<矿机3>");
         assert_eq!(id.host, "prl-us.kryptex.network");
         assert_eq!(id.port, "8048");
         assert_eq!(id.provider, "kryptex");
@@ -662,12 +662,12 @@ mod tests {
         // 注意行序: 倒序扫描时 pool 行必须排在 wallet 行**之后** (先被处理),
         // host 已知后才能触发 2miners 的 wallet.worker 点号拆分 (与 Python 版一致)
         let id = parse_identity(&lines(&[
-            "coin=eth wallet=0xabc.3070-12",
+            "coin=eth wallet=0xabc.<矿机7>",
             "pool eth-us.2miners.com:3333",
         ]))
         .unwrap();
         assert_eq!(id.wallet, "0xabc");
-        assert_eq!(id.worker, "3070-12");
+        assert_eq!(id.worker, "<矿机7>");
         assert_eq!(id.provider, "2miners");
     }
 
@@ -717,7 +717,7 @@ mod tests {
     #[test]
     fn test_norm_kryptex() {
         let d = serde_json::json!({"results": [
-            {"worker": "3070-3", "status": "online", "avg_hashrate_30m": 470e9,
+            {"worker": "<矿机3>", "status": "online", "avg_hashrate_30m": 470e9,
              "avg_hashrate_3h": 468e9, "avg_hashrate_24h": 460e9,
              "valid": 100, "stale": 2, "invalid": 0, "agent": "peakminer 2.22", "last_share": 123},
             {"worker": ""},
@@ -725,7 +725,7 @@ mod tests {
         ]});
         let ws = norm_kryptex(&d);
         assert_eq!(ws.len(), 1);
-        let w = ws.get("3070-3").unwrap();
+        let w = ws.get("<矿机3>").unwrap();
         assert_eq!(w.hs_30m, Some(470e9));
         assert_eq!(w.valid, serde_json::json!(100));
     }

@@ -20,7 +20,7 @@ import json
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MI_DIR = os.environ.get("MI_ENERGY_DIR", r"C:\Users\14737\mienergy")
+MI_DIR = os.environ.get("MI_ENERGY_DIR", r"C:\Users\<Win用户>\mienergy")
 CFG = os.path.join(HERE, "energy.json")
 # 计费/合计口径唯一真相：功率拓扑窗口(powermap_ui)写入的勾选名单
 POWERMAP_CFG = os.path.join(MI_DIR, "powermap", "config.json")

@@ -5,7 +5,7 @@ a = Analysis(
     ['src/run_gui.py'],
     pathex=[],
     binaries=[],
-    datas=[('C:/Users/14737/Desktop/linux-image-toolkit/src/tools', 'tools'), ('C:/Users/14737/Desktop/linux-image-toolkit/src/imgtool/agent.py', 'imgtool'), ('C:/Users/14737/Desktop/linux-image-toolkit/watchdog/imgtool-miner-watchdog', 'watchdog')],
+    datas=[('C:/Users/<Win用户>/Desktop/linux-image-toolkit/src/tools', 'tools'), ('C:/Users/<Win用户>/Desktop/linux-image-toolkit/src/imgtool/agent.py', 'imgtool'), ('C:/Users/<Win用户>/Desktop/linux-image-toolkit/watchdog/imgtool-miner-watchdog', 'watchdog')],
     hiddenimports=['compression.zstd'],
     hookspath=[],
     hooksconfig={},

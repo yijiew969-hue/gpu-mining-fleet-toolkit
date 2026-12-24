@@ -361,7 +361,7 @@ class TestExpandPlanPercent(unittest.TestCase):
         self.assertIn("imgtool-expand.done", body)
 
     def test_invalid_percent_rejected(self):
-        for bad in (0, 101, -1, "50"):
+        for bad in (0, <IP>, -1, "50"):
             with self.assertRaises(ValueError, msg=str(bad)):
                 build_expand_plan(_info(init="systemd"), percent=bad)
 

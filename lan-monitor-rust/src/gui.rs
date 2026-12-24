@@ -1732,7 +1732,7 @@ fn stat_card(ui: &mut egui::Ui, pal: Pal, title: &str, value: &str, sub: &str, v
         .rounding(egui::Rounding::same(14.0))
         .inner_margin(egui::Margin::symmetric(14.0, 8.0))
         .show(ui, |ui| {
-            ui.set_min_width(210.0);
+            ui.set_min_width(<IP>.0);
             ui.label(RichText::new(title).color(pal.secondary).size(12.0));
             ui.label(RichText::new(value).strong().size(17.3).color(vcolor));
             ui.label(RichText::new(sub).color(pal.tertiary).size(12.0));
@@ -1861,7 +1861,7 @@ impl MonitorApp {
                         };
                         // 表内置 body 滚动 (2026-12-20 冻结标题行): header() 渲染在 body
                         // 滚动区之外 → 恒固定顶部 (WPS「冻结标题行」效果), body 内部滚;
-                        // max_scroll_height = 172 - 24(表头) = body 视口高; 整表仍 172。
+                        // max_scroll_height = <IP> - 24(表头) = body 视口高; 整表仍 <IP>。
                         // rows() 的 skip_space 预分配让 body ScrollArea content_size 正确
                         // (虚拟化照旧)。drag_to_scroll(false): 防拖滚与列宽拖拽抢手势。
                         let mut tb = TableBuilder::new(ui)

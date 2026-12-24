@@ -39,7 +39,7 @@ class TestMinerCore(unittest.TestCase):
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def _report(self, **kw):
-        base = {"name": "rig01", "ip": "192.168.2.11",
+        base = {"name": "rig01", "ip": "<IP>",
                 "gpus": [{"index": 0, "name": "RTX 3070 Mobile", "temp": 62,
                           "core_mhz": 1395, "mem_mhz": 8501, "fan": 71,
                           "power": 110.5, "util": 99,
@@ -50,32 +50,32 @@ class TestMinerCore(unittest.TestCase):
         return base
 
     def test_register_and_inventory(self):
-        self.core.handle_report(self._report(), "10.0.0.9")
+        self.core.handle_report(self._report(), "<IP>.9")
         rows = self.core.rows()
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["name"], "rig01")
         self.assertEqual(rows[0]["gpus"], 1)
         self.assertTrue(rows[0]["online"])
-        gpu = self.core.gpu_rows("192.168.2.11")[0]
+        gpu = self.core.gpu_rows("<IP>")[0]
         self.assertEqual(gpu["bus_id"], "0000:01:00.0")
         self.assertEqual(gpu["slot"], "1")
         self.assertEqual(gpu["core_mhz"], 1395)
 
     def test_log_persisted_and_tailed(self):
-        self.core.handle_report(self._report(log="a\nb\n"), "10.0.0.9")
-        path = self.core.log_path("192.168.2.11")
+        self.core.handle_report(self._report(log="a\nb\n"), "<IP>.9")
+        path = self.core.log_path("<IP>")
         self.assertTrue(os.path.isfile(path))
         with open(path, encoding="utf-8") as f:
             self.assertEqual(f.read(), "a\nb\n")
-        self.core.handle_report(self._report(log="c\n"), "10.0.0.9")
+        self.core.handle_report(self._report(log="c\n"), "<IP>.9")
         with open(path, encoding="utf-8") as f:
             self.assertEqual(f.read(), "a\nb\nc\n")
-        self.assertIn("c", self.core.tail("192.168.2.11"))
+        self.assertIn("c", self.core.tail("<IP>"))
 
     def test_oc_command_roundtrip(self):
-        self.core.handle_report(self._report(), "10.0.0.9")
-        self.core.queue_oc("192.168.2.11", "1200", "8500", "130")
-        resp = self.core.handle_report(self._report(), "10.0.0.9")
+        self.core.handle_report(self._report(), "<IP>.9")
+        self.core.queue_oc("<IP>", "1200", "8500", "130")
+        resp = self.core.handle_report(self._report(), "<IP>.9")
         cmd = resp["commands"][0]
         self.assertEqual(cmd["type"], "oc")
         self.assertEqual((cmd["core"], cmd["mem"], cmd["power"]),
@@ -85,24 +85,24 @@ class TestMinerCore(unittest.TestCase):
                   "core_mode", "mem_mode", "power_mode"):
             self.assertIn(k, cmd)
         # 新语义: 状态包发一次并保留, 第二次重投后删除 (防响应丢失)
-        resp2 = self.core.handle_report(self._report(), "10.0.0.9")
+        resp2 = self.core.handle_report(self._report(), "<IP>.9")
         self.assertEqual(len(resp2["commands"]), 1, "应重投一次")
-        resp3 = self.core.handle_report(self._report(), "10.0.0.9")
+        resp3 = self.core.handle_report(self._report(), "<IP>.9")
         self.assertEqual(resp3["commands"], [])     # 之后不再下发
 
     def test_oc_validation(self):
-        self.core.handle_report(self._report(), "10.0.0.9")
+        self.core.handle_report(self._report(), "<IP>.9")
         with self.assertRaises(ValueError):
-            self.core.queue_oc("192.168.2.11", "abc", "", "")
+            self.core.queue_oc("<IP>", "abc", "", "")
         with self.assertRaises(ValueError):
-            self.core.queue_oc("192.168.2.11", "", "", "")   # 全空
+            self.core.queue_oc("<IP>", "", "", "")   # 全空
         with self.assertRaises(ValueError):
             self.core.queue_oc("1.2.3.4", "1200", "", "")    # 未知矿机
 
     def test_offline_detection(self):
-        self.core.handle_report(self._report(), "10.0.0.9")
-        future = self.core.miners["192.168.2.11"]["last_seen"] + 999
-        self.core.miners["192.168.2.11"]["last_seen"] -= 999
+        self.core.handle_report(self._report(), "<IP>.9")
+        future = self.core.miners["<IP>"]["last_seen"] + 999
+        self.core.miners["<IP>"]["last_seen"] -= 999
         rows = self.core.rows()
         self.assertFalse(rows[0]["online"])
         self.assertGreater(rows[0]["age"], 60)
@@ -206,13 +206,13 @@ core = minermon.MinerCore(d)
 app = minermon.App(core=core, port=0)
 app.update()
 port = app.srv.server_address[1]
-body = json.dumps({"name": "smoke", "ip": "192.168.9.9", "gpus": [],
+body = json.dumps({"name": "smoke", "ip": "<IP>", "gpus": [],
                    "hashrate_hs": None, "hashrate_str": "", "log": "hi\n"}).encode()
 req = urllib.request.Request("http://127.0.0.1:%d/report" % port, data=body,
                              headers={"Content-Type": "application/json"})
 with urllib.request.urlopen(req, timeout=10) as resp:
     assert resp.status == 200, resp.status
-assert "192.168.9.9" in core.miners, list(core.miners)
+assert "<IP>" in core.miners, list(core.miners)
 app.destroy()
 print("SMOKE-OK")
 '''.replace("__MONDIR__",
@@ -239,7 +239,7 @@ class TestLogHealth(unittest.TestCase):
         return minermon.analyze_miner(m, list(m.get("log") or []))
 
     def test_healthy_is_good(self):
-        m = self._m(log=["Total 250.0 TH/s accepted 3",
+        m = self._m(log=["Total <IP>.0 TH/s accepted 3",
                          "[gpu-install] install OK: 8 GPU(s) detected"])
         r = self._a(m)
         self.assertEqual(r["level"], "good")
@@ -351,8 +351,8 @@ class TestReboot(unittest.TestCase):
     def setUp(self):
         import tempfile
         self.core = minermon.MinerCore(tempfile.mkdtemp(prefix="reb-"))
-        self.core.handle_report({"name": "t", "ip": "10.0.0.5", "gpus": [],
-                                 "heartbeat": False}, "10.0.0.5")
+        self.core.handle_report({"name": "t", "ip": "<IP>.5", "gpus": [],
+                                 "heartbeat": False}, "<IP>.5")
 
     def test_reboot_queued_and_delivered_once(self):
         """重启指令: 只在"状态包"里下发, 且最多重投一次后删除。
@@ -360,17 +360,17 @@ class TestReboot(unittest.TestCase):
         (旧实现是"发一次就删", 但那样会在增量包里被取走而丢失 —— 见
          TestCommandDelivery。现在改成: 状态包发一次、保留, 第二次发完删除。)
         """
-        self.core.queue_reboot("10.0.0.5")
-        state = {"name": "t", "ip": "10.0.0.5", "gpus": [], "heartbeat": True}
-        resp = self.core.handle_report(state, "10.0.0.5")
+        self.core.queue_reboot("<IP>.5")
+        state = {"name": "t", "ip": "<IP>.5", "gpus": [], "heartbeat": True}
+        resp = self.core.handle_report(state, "<IP>.5")
         cmd = resp["commands"][0]
         self.assertEqual(cmd["type"], "reboot")
         self.assertEqual(cmd["delay"], 3)
         # 第一次保留(防响应丢失) → 第二次重投后删除
-        resp2 = self.core.handle_report(state, "10.0.0.5")
+        resp2 = self.core.handle_report(state, "<IP>.5")
         self.assertEqual(len(resp2["commands"]), 1, "应重投一次")
         # 之后不再下发 (否则会反复重启)
-        resp3 = self.core.handle_report(state, "10.0.0.5")
+        resp3 = self.core.handle_report(state, "<IP>.5")
         self.assertEqual(resp3["commands"], [])
 
     def test_reboot_offline_rejected(self):
@@ -463,7 +463,7 @@ class TestGpuOc(unittest.TestCase):
 class TestDriverReadiness(unittest.TestCase):
     """驱动/显卡未就绪必须报异常, 不能"体检良好但其实没在挖矿"。
 
-    真实事故: 3070-3 装驱动时被 SIGTERM 中断(模块没落地), 标记却写了
+    真实事故: <矿机3> 装驱动时被 SIGTERM 中断(模块没落地), 标记却写了
     "2 gpus"; 之后 BIOS 层再也枚举不到卡, 矿工一直在"等驱动", 算力为空,
     但体检只看算力/温度 → 报"良好", 完全误导。
     """
@@ -870,35 +870,35 @@ class TestLoopbackIpGuard(unittest.TestCase):
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def _rep(self, ip):
-        return {"name": "3070x4", "ip": ip, "gpus": [],
+        return {"name": "<矿机4>", "ip": ip, "gpus": [],
                 "hashrate_hs": 2.5e14, "hashrate_str": "251.0 TH/s", "log": ""}
 
     def test_loopback_ip_falls_back_to_client_ip(self):
-        self.core.handle_report(self._rep("127.0.0.1"), "192.168.2.147")
+        self.core.handle_report(self._rep("127.0.0.1"), "<IP>")
         keys = list(self.core.miners)
-        self.assertEqual(keys, ["192.168.2.147"],
+        self.assertEqual(keys, ["<IP>"],
                          "回环 IP 不该成为主键")
         self.assertNotIn("127.0.0.1", keys)
 
     def test_127_0_1_1_also_guarded(self):
         """/etc/hosts 里常见的是 127.0.1.1, 也要挡掉。"""
-        self.core.handle_report(self._rep("127.0.1.1"), "192.168.2.147")
-        self.assertEqual(list(self.core.miners), ["192.168.2.147"])
+        self.core.handle_report(self._rep("127.0.1.1"), "<IP>")
+        self.assertEqual(list(self.core.miners), ["<IP>"])
 
     def test_empty_and_unspecified_guarded(self):
         for bad in ("", "0.0.0.0"):
             c = minermon.MinerCore(tempfile.mkdtemp(prefix="minermon-lo2-"))
-            c.handle_report(self._rep(bad), "192.168.2.147")
-            self.assertEqual(list(c.miners), ["192.168.2.147"], "bad=%r" % bad)
+            c.handle_report(self._rep(bad), "<IP>")
+            self.assertEqual(list(c.miners), ["<IP>"], "bad=%r" % bad)
 
     def test_normal_ip_untouched(self):
-        self.core.handle_report(self._rep("192.168.2.147"), "10.0.0.9")
-        self.assertEqual(list(self.core.miners), ["192.168.2.147"])
+        self.core.handle_report(self._rep("<IP>"), "<IP>.9")
+        self.assertEqual(list(self.core.miners), ["<IP>"])
 
     def test_no_duplicate_when_agent_flaps(self):
         """先报正常 IP 再报回环 → 必须合并成同一条, 不能多出一台。"""
-        self.core.handle_report(self._rep("192.168.2.147"), "192.168.2.147")
-        self.core.handle_report(self._rep("127.0.0.1"), "192.168.2.147")
+        self.core.handle_report(self._rep("<IP>"), "<IP>")
+        self.core.handle_report(self._rep("127.0.0.1"), "<IP>")
         self.assertEqual(len(self.core.rows()), 1, "不该出现幽灵机器")
 
 
@@ -992,7 +992,7 @@ class TestRemoveMiner(unittest.TestCase):
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def _report(self, **kw):
-        base = {"name": "rig01", "ip": "192.168.2.11",
+        base = {"name": "rig01", "ip": "<IP>",
                 "gpus": [{"index": 0, "name": "RTX 3070 Mobile", "temp": 62,
                           "core_mhz": 1395, "mem_mhz": 8501, "fan": 71,
                           "power": 110.5, "util": 99,
@@ -1003,43 +1003,43 @@ class TestRemoveMiner(unittest.TestCase):
         return base
 
     def test_remove_drops_entry_and_log_file(self):
-        self.core.handle_report(self._report(), "10.0.0.9")
-        path = self.core.log_path("192.168.2.11")
+        self.core.handle_report(self._report(), "<IP>.9")
+        path = self.core.log_path("<IP>")
         self.assertTrue(os.path.isfile(path))
-        gone = self.core.remove("192.168.2.11")
+        gone = self.core.remove("<IP>")
         self.assertIsNotNone(gone)
         self.assertEqual(self.core.rows(), [])
         self.assertFalse(os.path.isfile(path), "日志文件应一并删除")
 
     def test_remove_missing_returns_none(self):
-        self.assertIsNone(self.core.remove("192.168.9.9"))
+        self.assertIsNone(self.core.remove("<IP>"))
         self.assertEqual(self.core.rows(), [])
 
     def test_remove_clears_pending_commands(self):
         """删掉的机器不该还留着待下发的指令 (否则会串到重名的新机器上)。"""
-        self.core.handle_report(self._report(), "10.0.0.9")
-        self.core.queue_oc("192.168.2.11", "150", "810", "")
-        self.assertTrue(self.core.pending.get("192.168.2.11"))
-        self.core.remove("192.168.2.11")
-        self.assertNotIn("192.168.2.11", self.core.pending)
+        self.core.handle_report(self._report(), "<IP>.9")
+        self.core.queue_oc("<IP>", "150", "810", "")
+        self.assertTrue(self.core.pending.get("<IP>"))
+        self.core.remove("<IP>")
+        self.assertNotIn("<IP>", self.core.pending)
 
     def test_online_miner_reappears_after_remove(self):
         """设计如此: 删完它再上报一次就回来了 (所以 UI 要警告"在线删不掉")。"""
-        self.core.handle_report(self._report(), "10.0.0.9")
-        self.core.remove("192.168.2.11")
+        self.core.handle_report(self._report(), "<IP>.9")
+        self.core.remove("<IP>")
         self.assertEqual(self.core.rows(), [])
-        self.core.handle_report(self._report(), "10.0.0.9")
+        self.core.handle_report(self._report(), "<IP>.9")
         self.assertEqual(len(self.core.rows()), 1, "在线机器删了会重新出现")
 
     def test_remove_leaves_other_miners_alone(self):
-        self.core.handle_report(self._report(), "10.0.0.9")
-        self.core.handle_report(self._report(name="rig02", ip="192.168.2.12"),
-                                "10.0.0.9")
+        self.core.handle_report(self._report(), "<IP>.9")
+        self.core.handle_report(self._report(name="rig02", ip="<IP>"),
+                                "<IP>.9")
         self.assertEqual(len(self.core.rows()), 2)
-        self.core.remove("192.168.2.11")
+        self.core.remove("<IP>")
         rows = self.core.rows()
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["ip"], "192.168.2.12")
+        self.assertEqual(rows[0]["ip"], "<IP>")
 
 
 if __name__ == "__main__":

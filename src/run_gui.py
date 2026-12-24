@@ -29,8 +29,8 @@ def selftest() -> int:
         build_expand_plan(SystemInfo(init="systemd"))
         build_expand_plan(SystemInfo(init="systemd"), percent=40)
         build_wear_plan(SystemInfo(init="systemd"), files={})
-        assert ips_from_subnet("192.168.2.x", 10, 3)[-1] == "192.168.2.12"
-        assert hostnames_for_ips("rig", ["192.168.2.10"]) == ["rig-10"]
+        assert ips_from_subnet("192.168.2.x", 10, 3)[-1] == "<IP>"
+        assert hostnames_for_ips("rig", ["<IP>"]) == ["rig-10"]
         validate_hostname("rig-01")
         build_hostname_plan(SystemInfo(), "rig-01", files={})
         pkgs = scan_packages(default_drivers_dir())     # 驱动库可扫描
@@ -50,11 +50,11 @@ def selftest() -> int:
         assert os.path.isfile(monitor.agent_source_path()), "agent.py 未随包"
         with open(monitor.agent_source_path(), encoding="utf-8") as f:
             ast.parse(f.read())
-        assert monitor.validate_server_url("http://192.168.2.100:8788")
+        assert monitor.validate_server_url("http://<IP>:8788")
         import types as _t
         mon = monitor.build_monitor_plan(
             _t.SimpleNamespace(init="systemd", has_python=True),
-            server_url="http://192.168.2.100:8788")
+            server_url="http://<IP>:8788")
         assert monitor.AGENT_PATH in mon.files_put
         return 0
     except Exception:  # noqa: BLE001
