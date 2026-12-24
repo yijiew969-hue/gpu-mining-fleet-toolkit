@@ -1,0 +1,7 @@
+# 钱包地址脱敏（给 GitHub 镜像）:
+#   本机 .git/config 定义 filter.wallet.clean —— 把真实 PRL 钱包地址写成 <PRL钱包>;
+#   工作区文件保留真值（工具行为不变），仓库对象存脱敏值；克隆方没有 filter 时直通（看到脱敏值）。
+#   真值在哪：本机 `git config --get filter.wallet.clean`，或矿机 /opt/miner/start.sh。
+src/imgtool/mining.py filter=wallet
+watchdog/start.sh filter=wallet
+docs/*.md filter=wallet
