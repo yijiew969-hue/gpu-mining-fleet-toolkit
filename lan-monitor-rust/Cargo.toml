@@ -1,0 +1,24 @@
+[package]
+name = "lanmon"
+version = "0.1.0"
+edition = "2021"
+description = "局域网矿机监控 — Rust rewrite of lan-monitor (Windows collector)"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+tiny_http = "0.12"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "native-tls"] }
+eframe = "0.29"
+egui = "0.29"
+egui_extras = "0.29"
+csv = "1"
+sha1 = "0.10"
+sha2 = "0.10"
+base64 = "0.22"
+rand = "0.8"
+
+[profile.release]
+strip = true

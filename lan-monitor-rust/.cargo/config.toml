@@ -1,0 +1,16 @@
+# 项目级 cargo 配置
+#
+# [env] 强制注入 Windows 格式临时目录变量:
+# Hermes 终端包装器会给每个 bash 会话注入一个小写 `tmp` 变量 (MSYS 风格
+# /c/... 路径, 指向可能不存在的 .hermes-tmp 目录)。Win32 环境变量查找不区分
+# 大小写, mingw 的 gcc/collect2/dlltool 命中小写垃圾值后会报
+# "Cannot create temporary file in C:\c\...\hermes-tmp.XXX" 导致链接失败。
+# force=true 确保覆盖 shell 里已注入的坏值。cargo 会把这里的环境传给
+# rustc/链接器/构建脚本/测试进程, 一处配置全局生效。
+[env]
+TMP = { value = "C:\\Users\\14737\\AppData\\Local\\Temp", force = true }
+TEMP = { value = "C:\\Users\\14737\\AppData\\Local\\Temp", force = true }
+TMPDIR = { value = "C:\\Users\\14737\\AppData\\Local\\Temp", force = true }
+tmp = { value = "C:\\Users\\14737\\AppData\\Local\\Temp", force = true }
+temp = { value = "C:\\Users\\14737\\AppData\\Local\\Temp", force = true }
+tmpdir = { value = "C:\\Users\\14737\\AppData\\Local\\Temp", force = true }
