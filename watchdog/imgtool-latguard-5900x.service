@@ -1,0 +1,10 @@
+[Unit]
+Description=imgtool 矿池链路守卫（延迟变差时重连，让路由器重新选节点）
+After=miner.service
+
+[Service]
+Type=oneshot
+Environment=MINER_LOG=/var/lib/miner/miner.log
+Environment=SVC=miner
+Environment=LATGUARD_LOG=/var/lib/miner/latguard.log
+ExecStart=/usr/local/sbin/imgtool-latguard

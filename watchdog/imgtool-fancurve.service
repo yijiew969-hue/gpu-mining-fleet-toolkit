@@ -1,0 +1,15 @@
+[Unit]
+Description=imgtool GPU 风扇曲线守护 (按温度接管风扇, 降温/防抖)
+After=imgtool-minerd.service
+PartOf=imgtool-minerd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/imgtool-fancurve
+Restart=always
+RestartSec=10
+Environment=FANCURVE_INTERVAL=15
+Environment=FANCURVE_MIN=45
+
+[Install]
+WantedBy=multi-user.target

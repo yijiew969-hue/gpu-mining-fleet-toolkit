@@ -1,0 +1,16 @@
+[Unit]
+Description=imgtool cardguard - 开机前把"总线在但驱动认不到"的坏卡从 PCIe 摘掉
+# 必须早于矿工启动: 坏卡一旦被矿工加载, 会拖垮整机的 CUDA 初始化 (全卡 sm=0)
+Before=imgtool-minerd.service
+After=systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/imgtool-cardguard
+# 摘卡失败不能让开机失败 —— 大不了回到原状(会崩), 但别卡住 boot
+SuccessExitStatus=0 1
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

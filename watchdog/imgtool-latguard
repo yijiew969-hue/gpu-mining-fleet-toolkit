@@ -1,0 +1,89 @@
+#!/bin/bash
+# imgtool 矿池链路守卫 —— 份额延迟变差 / 长时间没份额时，踢掉矿池 TCP 连接让矿工重连。
+#
+# 为什么需要: 路由器侧（PassWall2 的 JPSG 负载均衡）已经改成 20 秒探一次 +
+# leastLoad 选路，但**那是给"新连接"用的** —— 矿工的 stratum 连接是长连接，
+# 一旦落在某个变慢的节点上，它不会自己搬家，只会持续收到高延迟份额（stale）。
+# 所以这里在矿机侧做一层：链路明显变差就把这条 socket 打掉，矿工秒级重连，
+# 重连时路由器会把新连接放到当前探到最优的节点上。
+#
+# 判定（60 秒跑一次）:
+#   A. 最近 8 条 accepted 里，≥5 条 lat > LAT_BAD_MS(默认 1500)  → 链路抖动
+#   B. 最近一条 accepted 距今 > STALL_SEC(默认 600)             → 连接卡死
+# 动作: 优先 `ss -K` 只踢 socket（不断矿工，重启代价 0）；连踢 2 次仍差，
+#       才 `systemctl restart` 彻底重连。节流 KILL_GAP 秒（默认 300）。
+set -u
+LOG=${MINER_LOG:-/var/lib/imgtool-logs/miner.log}
+STATE=${LATGUARD_LOG:-/var/lib/imgtool-logs/latguard.log}
+SVCDIR=${SVCDIR:-imgtool-minerd}
+SVC=${SVC:-imgtool-minerd}
+POOL_PORT=${POOL_PORT:-8048}
+LAT_BAD_MS=${LAT_BAD_MS:-1500}
+STALL_SEC=${STALL_SEC:-600}
+KILL_GAP=${KILL_GAP:-300}
+SPAN=${SPAN:-8}
+
+log() { echo "$(date '+%F %T') $*" >> "$STATE"; tail -n 300 "$STATE" > "$STATE.tmp" 2>/dev/null && mv "$STATE.tmp" "$STATE"; }
+
+[ -f "$LOG" ] || exit 0
+
+# 最近 SPAN 条 accepted 的延迟
+lats=$(grep -a 'accepted   GPU' "$LOG" 2>/dev/null | tail -n "$SPAN" | grep -aoE 'lat [0-9]+' | grep -oE '[0-9]+')
+[ -z "$lats" ] && exit 0
+
+n=$(printf '%s\n' "$lats" | wc -l)
+bad=$(printf '%s\n' "$lats" | awk -v t="$LAT_BAD_MS" '$1>t' | wc -l)
+med=$(printf '%s\n' "$lats" | sort -n | awk '{a[NR]=$1} END{print (NR%2)?a[(NR+1)/2]:int((a[NR/2]+a[NR/2+1])/2)}')
+
+# 最后一条 accepted 的时间（矿工日志时间戳是 UTC）
+last_ts=$(grep -a 'accepted   GPU' "$LOG" 2>/dev/null | tail -1 | grep -aoE '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}')
+stall=0
+if [ -n "$last_ts" ]; then
+    last_s=$(date -u -d "$last_ts" +%s 2>/dev/null || echo 0)
+    now_s=$(date -u +%s)
+    if [ "$last_s" -gt 0 ]; then
+        age=$(( now_s - last_s ))
+        [ "$age" -gt "$STALL_SEC" ] && stall=1
+    fi
+else
+    age=0
+fi
+
+reason=""
+if [ "$bad" -ge 5 ]; then reason="延迟变差(最近${n}条中${bad}条>${LAT_BAD_MS}ms, 中位 ${med}ms)"; fi
+if [ "$stall" -eq 1 ]; then reason="${reason:+$reason; }${age}s 无份额"; fi
+if [ -z "$reason" ]; then
+    # 恢复正常: 连续两次健康检查就把"连踢次数"清零，避免偶尔一次抖动永久升级成重启矿工
+    last=$(cat /var/lib/imgtool-logs/.latguard_last 2>/dev/null || echo 0)
+    now0=$(date +%s)
+    case "$last" in ''|*[!0-9]*) last=0 ;; esac
+    [ $(( now0 - last )) -gt 900 ] && echo 0 > /var/lib/imgtool-logs/.latguard_cnt
+    exit 0
+fi
+
+# 节流
+now=$(date +%s)
+last=$(cat /var/lib/imgtool-logs/.latguard_last 2>/dev/null || echo 0)
+cnt=$(cat /var/lib/imgtool-logs/.latguard_cnt 2>/dev/null || echo 0)
+case "$last" in ''|*[!0-9]*) last=0 ;; esac
+case "$cnt" in ''|*[!0-9]*) cnt=0 ;; esac
+
+if [ $(( now - last )) -lt "$KILL_GAP" ]; then
+    log "命中($reason)，但 ${KILL_GAP}s 内已处理过，跳过"
+    exit 0
+fi
+
+cnt=$(( cnt + 1 ))
+echo "$now" > /var/lib/imgtool-logs/.latguard_last
+echo "$cnt" > /var/lib/imgtool-logs/.latguard_cnt
+
+if [ "$cnt" -le 2 ]; then
+    # 只踢 socket：矿工自己会立刻重连，重连时由路由器按最新探测结果选节点
+    n_killed=$(ss -K dport = "$POOL_PORT" 2>/dev/null | grep -c . || true)
+    log "命中($reason) → 已中断矿池连接 socket（连续第 ${cnt} 次）"
+else
+    log "命中($reason) → 连续 ${cnt} 次仍差，重启矿工彻底重连"
+    systemctl restart "$SVC" >/dev/null 2>&1
+    echo 0 > /var/lib/imgtool-logs/.latguard_cnt
+fi
+exit 0

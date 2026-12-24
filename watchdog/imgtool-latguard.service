@@ -1,0 +1,7 @@
+[Unit]
+Description=imgtool 矿池链路守卫（延迟变差时重连，让路由器重新选节点）
+After=imgtool-minerd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/imgtool-latguard

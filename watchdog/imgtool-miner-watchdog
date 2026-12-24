@@ -1,0 +1,287 @@
+#!/bin/bash
+# imgtool 矿工看门狗 —— 进程退出拉起 + 无端掉卡自动降频 + 驱动级故障升级重启
+#
+# 三段职责:
+#   A. 常规: 矿工进程退出 → 5s 后重新拉起 (原行为)。
+#   B. 无端掉卡 → 自动降频: 如果上一轮**本来跑得好好的** (运行满 MIN_RUN_SEC),
+#      却突然报掉卡/显存错/GPU 掉总线, 就把核心频率再降 STEP_DOWN_MHZ 后拉起。
+#      再掉再降, 直到降频下限。惩罚值写入 /etc/imgtool-oc-penalty,
+#      由 /opt/miner/start.sh 在拼参数时扣减 —— **不改 /etc/imgtool-oc.conf**,
+#      因为那份文件会被监控面板下发 OC 时整份覆盖, 写了也会被冲掉。
+#      掉 1 张卡 → 只降那张; 同时掉 2 张以上 → 全局降 (通常是一路供电/PCIe 分支)。
+#   C. 启动即故障 (驱动级): 连续 REBOOT_THRESHOLD 次都是"一起来就 all GPUs
+#      retired"(sm=0), 进程重启永远救不了 → systemctl reboot; 限速 + 次数上限。
+#
+# 掉卡判定用 MARK 标记文件 (记录上一轮启动的时刻和日志偏移), 所以
+# **机器整机断电/死机的那一轮也能在下次开机时补上惩罚** —— 日志是落盘的,
+# 标记也是落盘的, 看门狗死了不影响记账。
+set -u
+START=${MINER_START:-/opt/miner/start.sh}
+LOG=${MINER_LOG:-/var/lib/imgtool-logs/miner.log}
+WD=${WATCHDOG_LOG:-/var/lib/imgtool-logs/watchdog.log}
+OCC=${IMGTOOL_OC_CONF:-/etc/imgtool-oc.conf}
+PEN=${IMGTOOL_OC_PENALTY:-/etc/imgtool-oc-penalty}
+MARK=${RUN_MARKER:-/var/lib/imgtool-logs/.run_marker}
+REBOOT_STATE=${REBOOT_STATE:-/var/lib/imgtool-logs/.reboot_state}
+
+STEP=${STEP_DOWN_MHZ:-50}        # 每次掉卡降多少 MHz
+MIN_RUN=${MIN_RUN_SEC:-600}      # 运行满这么久才算"本来正常", 短于此算启动即故障
+MAX_PEN=${MAX_PEN_MHZ:-500}      # 惩罚上限 (再往下就是硬件问题了, 降频救不了)
+REBOOT_THRESHOLD=${REBOOT_THRESHOLD:-3}
+REBOOT_GAP=${REBOOT_GAP:-1800}
+MAX_REBOOTS=${MAX_REBOOTS:-3}
+
+mkdir -p "$(dirname "$WD")" 2>/dev/null
+
+log() { echo "$(date '+%F %T') $*" >> "$WD"; }
+
+# 只保留最近 500 行, 别让看门狗日志无限涨
+trim() { tail -n 500 "$WD" > "$WD.tmp" 2>/dev/null && mv "$WD.tmp" "$WD"; }
+
+# ---- 惩罚值读写 ----
+pen_global() { sed -n 's/^GLOBAL=//p' "$PEN" 2>/dev/null | head -n 1; }
+pen_cards()  { sed -n 's/^GPU=//p'    "$PEN" 2>/dev/null | head -n 1; }
+pen_write() {                      # $1=global  $2=card list
+    printf 'GLOBAL=%s\nGPU=%s\n' "$1" "$2" > "$PEN.tmp" && mv "$PEN.tmp" "$PEN"
+    sync
+}
+
+# 把第 $2 张卡 (1 基) 的惩罚加上 $3, 输出新的逗号列表
+card_add() {                       # $1=现列表 $2=第几张(1基) $3=增量
+    # i 必须强制转成数字: mawk 的 -v 传进来的是字符串, 带个尾随空格时
+    # "7 " 参与比较/循环会整个失效, 结果是"惩罚加了但值全是 0" —— 实测踩过。
+    #
+    # ⚠ 列表长度必须按**实际卡数**补齐, 不能只输出到第 i 位就收尾。
+    #   事故: 8 卡机上 penalty 只写了 7 个值 (GPU=0,0,0,50,0,0,50),
+    #   而 start.sh 的 _oc_expand 按 0 基索引取第 8 张卡 → 取不到 → 惩罚恒为 0
+    #   → 唯一真出 Xid 13 的 GPU7 一直以最高偏移 +150 跑, 反复 SM Warp Exception
+    #   并触发 all GPUs retired, 本地算力虚高、矿池占比掉到 85%。
+    #   按实际卡数补到 total 位即可根治(缺的位补 0, 不影响没掉过的卡)。
+    local _total
+    _total=$(nvidia-smi --query-gpu=index --format=csv,noheader 2>/dev/null | wc -l)
+    case "$_total" in ''|*[!0-9]*) _total=1 ;; esac
+    [ "$_total" -ge 1 ] 2>/dev/null || _total=1
+    awk -v list="$1" -v i="$2" -v d="$3" -v total="$_total" 'BEGIN {
+        i = i + 0
+        d = d + 0
+        total = total + 0
+        n = split(list, a, ",")
+        # 输出长度 = max(第 i 位, 实际卡数, 现有长度): 缺的位一律补 0
+        need = i
+        if (total > need) need = total
+        if (n > need) need = n
+        for (k = 1; k <= need; k++) if (a[k] == "") a[k] = 0
+        if (i >= 1 && i <= need) a[i] += d
+        out = ""
+        for (k = 1; k <= need; k++) out = (k == 1) ? (a[k] "") : (out "," a[k])
+        print out
+    }'
+}
+
+core_mode() { sed -n 's/^CORE_MODE=//p' "$OCC" 2>/dev/null | head -n 1; }
+core_base() { sed -n 's/^CORE=//p'      "$OCC" 2>/dev/null | head -n 1; }
+
+# ---- 从日志片段里找掉卡证据 ----
+# ⚠ 关键事实: 本地 miner.log 里**没有内核行**。
+#   miner.log 只装矿工自己 stdout (start.sh 里 `exec ./peakminer >> $LOG`)，
+#   `NVRM: GPU lost from the bus` / `Xid 79` 这类内核消息是 agent 另走
+#   journalctl -k 抓走、直接发给收集端的，从来不落进 miner.log。
+#   所以"掉卡"必须在**两个来源**都找:
+#     A. journalctl -k  —— 有 GPU<N> 编号, 能精确定位是哪张卡 (首选)
+#     B. miner.log     —— 只有 "ERR during generated mining" / "sm=0" 这类
+#                          矿工自己的报错, 拿不到卡号 (兜底)
+LOSS_MINE_PAT='ERR during generated mining|FAULT during startup'
+LOSS_KERN_PAT='GPU lost from the bus|GPU has fallen off the bus|Xid \(PCI:[0-9a-f:]+\): 79'
+
+# $1=epoch(本轮起始秒)  $2=boot 参数(空=本次启动, "-b -1"=上一次启动)
+#   → 这一段内核日志里, 真正掉线的卡号 (去重, 空格分隔; 空 = 拿不到卡号)
+# 从内核文本里抽出"掉线卡的 BDF 总线号" (去重, 空格分隔)
+# 三种写法都要认, 少一种就会"认不出是哪张卡":
+#   NVRM: GPU 0000:0d:00.0: GPU has fallen off the bus.        ← 最常见
+#   NVRM: Xid (PCI:0000:08:00): 79, GPU has fallen off the bus.
+#   NVRM: GPU7 nvCheckOkFailedNoLog: ... GPU lost from the bus  ← 只有序号
+lost_bdfs() {                      # stdin=内核文本
+    # 三类都算"这张卡出事了", 都要能点名到 BDF:
+    #   GPU lost / fallen off the bus   → 物理掉链路 (Xid 79)
+    #   NVRM: Xid (PCI:0000:0b:00): 13  → SM 越界, 超频过头 (最常见!)
+    #   ...31 / 43                      → 显存页错误 / GPU 停止处理
+    # 只认这几个 Xid: 154 是"邻居通知", 把它算进来会误伤好卡。
+    grep -aE 'GPU lost from the bus|GPU has fallen off the bus|NVRM: Xid \(PCI:[0-9a-f:]+\): (13|31|43|79),' \
+    | grep -aoE '([0-9a-f]{4}):([0-9a-f]{2}):00(\.0)?' \
+    | awk -F: '{print $2}' | sort -u | tr '\n' ' '
+}
+
+# 总线号 → nvidia 索引 (nvidia-smi 的 index 才是矿工 --gpu-coreN 用的号)
+bdf_bus_to_index() {               # $@=总线号列表
+    [ $# -eq 0 ] && return 0
+    local map idx="" bus i
+    map=$(nvidia-smi --query-gpu=index,pci.bus_id --format=csv,noheader 2>/dev/null)
+    [ -z "$map" ] && return 0
+    for bus in "$@"; do
+        i=$(printf '%s\n' "$map" | awk -F'[,:]' -v b="$bus" '
+            { gsub(/ /,"",$0) }
+            tolower($3)==tolower(b) { gsub(/ /,"",$1); print $1; exit }')
+        [ -n "$i" ] && idx="$idx $i"
+    done
+    printf '%s' "$idx"
+}
+
+kern_lost_cards() {                # $1=epoch $2=boot
+    local txt bdfs idx nrs
+    txt=$(journalctl -k ${2:-} --since "@$1" --no-pager -o cat 2>/dev/null)
+    # ① 优先用 BDF → 索引 (最准, 不受驱动重新编号影响)
+    bdfs=$(printf '%s' "$txt" | lost_bdfs)
+    if [ -n "$bdfs" ]; then
+        idx=$(bdf_bus_to_index $bdfs)
+        if [ -n "$idx" ]; then printf '%s ' $idx; return; fi
+    fi
+    # ② 退而求其次: 内核里的 "NVRM: GPU<n>" 序号 (兜底, 可能已重新编号)
+    nrs=$(printf '%s' "$txt" \
+          | grep -aE 'GPU lost from the bus|GPU has fallen off the bus' \
+          | grep -aoE 'NVRM: GPU[0-9]+' | grep -aoE '[0-9]+' | sort -un | tr '\n' ' ')
+    printf '%s' "$nrs"
+}
+
+# $1=epoch  $2=boot 参数 → 内核侧有没有掉卡证据
+kern_has_loss() {
+    journalctl -k ${2:-} --since "@$1" --no-pager -o cat 2>/dev/null \
+    | grep -aqE "$LOSS_KERN_PAT"
+}
+
+# $1=日志  $2=字节偏移 → 矿工自己有没有报掉卡/退役
+mine_has_loss() { tail -c +"$(( $2 + 1 ))" "$1" 2>/dev/null | grep -aqE "$LOSS_MINE_PAT"; }
+
+# $1=日志  $2=偏移 → 这段里有没有 all GPUs retired
+has_retired() { tail -c +"$(( $2 + 1 ))" "$1" 2>/dev/null | grep -aq 'all GPUs retired'; }
+
+apply_penalty() {                  # $1=卡号列表(空格分隔)
+    local g cur_pl new_g new_pl cards n
+    g=$(pen_global); case "$g" in ''|*[!0-9]*) g=0 ;; esac
+    cur_pl=$(pen_cards)
+    cards="$1"
+    n=$(echo "$cards" | wc -w)
+    # 认不出是哪张卡就**不降**: 全局降频会让 7 张好卡陪着一张坏卡降速,
+    # 而用户要的是"谁出事降谁"。宁可这次不降, 也不能一刀切。
+    if [ "$n" -eq 0 ]; then
+        log "掉卡降频: 无法从内核日志定位到具体卡号 → 本次不做降频 (避免整体降频拖累好卡)"
+        trim
+        return
+    fi
+    if [ "$n" -eq 1 ]; then
+        new_g=$g
+        new_pl=$(card_add "$cur_pl" "$cards" "$STEP")
+        log "掉卡降频: 只降 GPU$cards 这张 +${STEP}MHz (单卡反复掉 → 先怀疑那张卡/那条 riser)"
+    else
+        new_g=$((g + STEP))
+        new_pl=$cur_pl
+        log "掉卡降频: 同时掉 ${n:-未知} 张 → 全局核心 -${STEP}MHz (共同供电/PCIe 分支嫌疑)"
+    fi
+    if [ "$new_g" -gt "$MAX_PEN" ]; then
+        new_g=$MAX_PEN
+        log "降频已达上限 -${MAX_PEN}MHz, 不再继续降低 —— 到这个程度降频救不了, 必须现场查供电/PCIe/riser"
+    fi
+    pen_write "$new_g" "$new_pl"
+    log "当前惩罚: 全局 -${new_g}MHz, 单卡 [${new_pl}] (基准: CORE=$(core_base) 模式=$(core_mode))"
+    trim
+}
+
+# ---- 主循环 ----
+# 开机第一件事: 补算上一轮 (整机断电/死机时看门狗没活着) 的掉卡惩罚。
+# 上一轮的内核消息在 `journalctl -k -b -1` 里, 矿工 stdout 在 miner.log 里。
+mk_epoch=0; mk_off=0
+if [ -f "$MARK" ]; then
+    read -r mk_epoch mk_off < "$MARK" 2>/dev/null || true
+    [ -z "${mk_epoch:-}" ] && mk_epoch=0
+    [ -z "${mk_off:-}" ]   && mk_off=0
+fi
+now=$(date +%s)
+if [ "$mk_epoch" -gt 0 ] && [ "$(( now - mk_epoch ))" -ge "$MIN_RUN" ]; then
+    prev_cards=""
+    prev_hit=0
+    if journalctl -k -b -1 --no-pager -o cat >/dev/null 2>&1; then
+        if kern_has_loss "$mk_epoch" "-b -1"; then
+            prev_hit=1
+            prev_cards=$(kern_lost_cards "$mk_epoch" "-b -1")
+        fi
+    fi
+    if [ "$prev_hit" -eq 0 ] && [ -f "$LOG" ] && mine_has_loss "$LOG" "$mk_off"; then
+        prev_hit=1
+    fi
+    if [ "$prev_hit" -eq 1 ]; then
+        log "开机检查: 上一轮跑了 $(( now - mk_epoch ))s 后出现掉卡 (整机可能已断电, 看门狗没来得及处理)"
+        apply_penalty "$prev_cards"
+        # 记账: 这一段已处理过, 别重复降
+        sz=$(stat -c %s "$LOG" 2>/dev/null || echo 0)
+        printf '%s %s\n' "$(date +%s)" "$sz" > "$MARK"
+        mk_epoch=$(date +%s); mk_off=$sz
+    fi
+fi
+
+startup_fails=0
+while true; do
+    # 记录本轮起点: 时刻(给 journal 查内核) + 日志字节偏移(给 miner.log 查)
+    sz=$(stat -c %s "$LOG" 2>/dev/null || echo 0)
+    t_start=$(date +%s)
+    printf '%s %s\n' "$t_start" "$sz" > "$MARK"
+
+    t0=$SECONDS
+    "$START"
+    rc=$?
+    dur=$(( SECONDS - t0 ))
+    log "矿工退出 rc=$rc, 本次运行 ${dur}s, 5 秒后重启"
+    tail -n 30 "$LOG" 2>/dev/null | sed "s/^/  $rc | /" >> "$WD"
+    trim
+
+    cards=$(kern_lost_cards "$t_start")
+    # 正常退出豁免: 矿工收到 SIGTERM 会先打 "INFO shutting down"。运维在面板上
+    # 点重启/关机、systemd restart 都会走这条路 —— 这不是故障, 绝不能计入
+    # startup_fails, 否则连点几次重启就会被误判成"驱动级故障"而整机 reboot。
+    if tail -c +"$(( sz + 1 ))" "$LOG" 2>/dev/null | grep -aq 'shutting down'; then
+        log "本轮是正常退出 (shutting down), 不计故障"
+        startup_fails=0
+        sleep 5
+        continue
+    fi
+
+    if kern_has_loss "$t_start" || [ -n "$cards" ] || mine_has_loss "$LOG" "$sz"; then
+        if [ "$dur" -ge "$MIN_RUN" ]; then
+            # B 段: 本来跑得好好的 → 无端掉卡 → 降频后拉起
+            apply_penalty "$cards"
+            startup_fails=0
+            sz2=$(stat -c %s "$LOG" 2>/dev/null || echo 0)
+            echo "$(date +%s) $sz2" > "$MARK"
+            sleep 3
+            continue
+        fi
+        # C 段: 一起来就掉 → 驱动级故障, 降频救不了
+        startup_fails=$(( startup_fails + 1 ))
+    elif has_retired "$LOG" "$sz"; then
+        startup_fails=$(( startup_fails + 1 ))
+    else
+        [ "$dur" -ge "$MIN_RUN" ] && startup_fails=0
+    fi
+
+    if [ "$startup_fails" -ge "$REBOOT_THRESHOLD" ]; then
+        now=$(date +%s)
+        last=0; cnt=0
+        if [ -f "$REBOOT_STATE" ]; then
+            read -r last cnt < "$REBOOT_STATE" 2>/dev/null || true
+            [ -z "${last:-}" ] && last=0
+            [ -z "${cnt:-}" ] && cnt=0
+        fi
+        if [ "$cnt" -ge "$MAX_REBOOTS" ]; then
+            log "已自动重启 ${cnt} 次仍是启动即故障 —— 停止升级, 需要人到现场"
+            startup_fails=0
+        elif [ $(( now - last )) -ge "$REBOOT_GAP" ]; then
+            cnt=$(( cnt + 1 ))
+            echo "$now $cnt" > "$REBOOT_STATE"
+            log "连续 ${startup_fails} 次启动即故障(sm=0/驱动级) —— 自动重启 #${cnt}"
+            sync
+            sleep 5
+            systemctl reboot
+        else
+            log "启动即故障, 但 ${REBOOT_GAP}s 内已重启过 —— 等待"
+        fi
+    fi
+    sleep 5
+done

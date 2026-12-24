@@ -1,0 +1,38 @@
+#!/bin/bash
+# imgtool-cardguard — 开机自愈: 把"在总线上但驱动认不到"的坏卡从 PCIe 总线摘掉
+#
+# 为什么需要: 一张 GPU 掉总线/probe 失败后, nvidia-smi 对**所有**卡都报
+# "Unknown Error" 或让矿工读不到 sm (sm=0) → 矿工把全部卡退役 → 看门狗
+# 连重启三次 → 整机 reboot → 循环。把它摘掉, 其余卡就能正常初始化。
+#
+# 判定: 设备在 sysfs 里(枚举到了) 但 nvidia-smi 的 gpu_bus_id 里没有它。
+# 只摘 NVIDIA 的 3D 控制器, 且二次确认(等 5s 再查一次), 避免开机 init 竞态误摘。
+set -u
+LOG=/var/log/imgtool-cardguard.log
+log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
+
+mapfile -t nv < <(grep -ls '^0x10de$' /sys/bus/pci/devices/*/vendor 2>/dev/null | xargs -r -n1 dirname)
+[ ${#nv[@]} -eq 0 ] && exit 0
+
+have_bus() {                       # $1=两位总线号(如 08) → 驱动是否认到
+    nvidia-smi --query-gpu=gpu_bus_id --format=csv,noheader 2>/dev/null \
+    | awk -F: -v b="$1" 'tolower($2)==tolower(b){f=1} END{exit !f}'
+}
+
+for d in "${nv[@]}"; do
+    cls=$(cat "$d/class" 2>/dev/null)
+    case "$cls" in 0x03*) ;; *) continue ;; esac   # 只要 3D/VGA，跳过 HDMI 音频/串口
+    bdf=$(basename "$d")
+    bus=$(printf '%s' "${bdf#0000:}" | cut -d: -f1)
+    have_bus "$bus" && continue
+    sleep 5
+    if have_bus "$bus"; then continue; fi
+    # 摘之前留证据: 是"驱动没建节点"还是"设备根本没驱动"一眼可辨
+    log "摘除未被驱动认到的卡 $bdf (vendor=0x10de class=$cls)"
+    if echo 1 > "$d/remove" 2>/dev/null; then
+        log "  -> remove 成功"
+    else
+        log "  -> remove 失败 (可能被占用), 保持原状"
+    fi
+done
+exit 0
