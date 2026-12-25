@@ -3,7 +3,7 @@
 """发送 Wake-on-LAN magic packet，用来验证矿机的网络唤醒是否真的生效。
 
 用法:
-    python wol.py                      # 用内置的 <矿机1> 网卡 MAC
+    python wol.py                      # 用内置的 big 网卡 MAC
     python wol.py <MAC>    # 指定 MAC
     python wol.py <mac> <IP> 255.255.255.255
 

@@ -21,7 +21,7 @@ pub struct PowermapCfg {
 fn default_seed() -> PowermapCfg {
     PowermapCfg {
         checked: [
-            "<矿机4>+<矿机1>",
+            "<矿机4>+big",
             "<矿机7> <矿机6>",
             "<矿机8>",
             "<矿机11>（1×4050m） 7900xtx",
@@ -31,8 +31,8 @@ fn default_seed() -> PowermapCfg {
         .map(|s| s.to_string())
         .collect(),
         links: [
-            ["<矿机4>+<矿机1>", "<矿机1>"],
-            ["<矿机4>+<矿机1>", "<矿机4>"],
+            ["<矿机4>+big", "big"],
+            ["<矿机4>+big", "<矿机4>"],
             ["<矿机7> <矿机6>", "<矿机7>"],
             ["<矿机7> <矿机6>", "<矿机6>"],
             ["<矿机8>", "<矿机8>"],
@@ -149,6 +149,6 @@ mod tests {
         let s = default_seed();
         assert_eq!(s.checked.len(), 5);
         assert_eq!(s.links.len(), 7);
-        assert_eq!(s.links[0], ["<矿机4>+<矿机1>", "<矿机1>"]);
+        assert_eq!(s.links[0], ["<矿机4>+big", "big"]);
     }
 }

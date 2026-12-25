@@ -339,7 +339,7 @@ class TestIpsFromSubnet(unittest.TestCase):
         self.assertEqual(ips_from_subnet("<IP>.X", 200, 1), ["<IP><IP>"])
 
     def test_single(self):
-        self.assertEqual(ips_from_subnet("<IP>.16.5.x", 50, 1),
+        self.assertEqual(ips_from_subnet("172.16.5.x", 50, 1),
                          ["<IP>"])
 
     def test_bad_subnet(self):

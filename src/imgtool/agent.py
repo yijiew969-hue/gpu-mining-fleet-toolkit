@@ -1151,7 +1151,7 @@ def _base_clock(idx):
 def apply_oc_live(cmd):
     """热改单卡超频 (不重启矿工): nvidia-smi 定频/显存/功耗, 逐卡执行.
 
-    cmd: {"type":"oc_live","items":[{"i":0,"cap":2700,"mem":810,"power":<IP>}]}
+    cmd: {"type":"oc_live","items":[{"i":0,"cap":2700,"mem":810,"power":250}]}
 
     nvidia-smi **没有偏移接口** (只有 -lgc/-lmc/-pl 三个绝对值命令, 驱动 610 亦然):
     core(偏移) 必须折算成定频下发: `lock = boost基准 + 新偏移`, 再与**生效上限**取小
@@ -1316,6 +1316,47 @@ def read_oc():
            "cap": "", "gpu_cap": "", "source": ""}
     out.update(_read_penalty())   # 掉卡降频惩罚: 与 OC 来源无关, 三条路径都带上
 
+    def _conf(path):
+        """读 KEY=VALUE 配置; 值剥掉成对引号 (烘焙值是 shell 赋值 OC_CORE='150')。
+
+        不剥引号的话: 空值 '' 读成两个引号字符, 会被当成"已设置"上报成 "''"。
+        """
+        try:
+            with open(path) as f:
+                txt = f.read()
+        except OSError:
+            return None
+        got = {}
+        for ln in txt.splitlines():
+            if "=" in ln:
+                k, _, v = ln.partition("=")
+                v = v.strip()
+                if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+                    v = v[1:-1].strip()
+                got[k.strip().upper()] = v
+        return got
+
+    # 0) 生效记录 (start.sh 落的**无歧义**记录, 优先级最高)。
+    #    矿工命令行的 --gpu-core/--gpu-lcore 是双义的(偏移 vs 上限/定频), 靠猜语义
+    #    出过事故(偏移被上限顶掉、卡被锁死在 400MHz)。start.sh 是唯一知道语义的
+    #    地方, 它把结论写死在这里; 命令行只作老版本的兜底。
+    got = _conf("/run/imgtool-oc-effective.conf")
+    if got and (got.get("CORE_OFFSET") or got.get("CORE_LOCK") or got.get("CAP")
+                or got.get("MEM") or got.get("POWER")):
+        _off = got.get("CORE_OFFSET", "")
+        _lock = got.get("CORE_LOCK", "")
+        # core 字段: 偏移模式放偏移; 定频模式放锁定频率(配 core_mode=fixed,
+        # 监控端据此把它归到「上限」列、「偏移」列留空)
+        out["core"], out["core_mode"] = ((_off, "offset") if _off
+                                        else (_lock, "fixed"))
+        out["cap"] = got.get("CAP", "")
+        out["mem"] = got.get("MEM", "")
+        out["mem_mode"] = got.get("MEM_MODE", "lock") or "lock"
+        out["power"] = got.get("POWER", "")
+        out["power_mode"] = got.get("POWER_MODE", "limit") or "limit"
+        out["source"] = "生效记录(start.sh)"
+        return out
+
     # 标志名 → 字段 + 模式 (--gpu-core/--gpu-lcore 双义, 单独消歧)
     FLAGS = {
         "--gpu-mem": ("mem", "offset"), "--gpu-lmem": ("mem", "lock"),
@@ -1369,25 +1410,7 @@ def read_oc():
     except OSError:
         pass
 
-    # 2) 覆盖文件
-    def _conf(path):
-        try:
-            with open(path) as f:
-                txt = f.read()
-        except OSError:
-            return None
-        got = {}
-        for ln in txt.splitlines():
-            if "=" in ln:
-                k, _, v = ln.partition("=")
-                v = v.strip()
-                # 烘焙值是 shell 赋值(OC_CORE='150'), 必须剥掉成对引号;
-                # 否则空值 '' 读成两个引号字符, 在下面 truthy 判定里被当成"已设置",
-                # 于是没超频的机器也上报 core="''" (确定性数据错)
-                if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
-                    v = v[1:-1].strip()
-                got[k.strip().upper()] = v
-        return got
+    # 2) 覆盖文件 (_conf 已在上面定义)
 
     for path, src_name in ((OC_CONF, "覆盖文件"),
                            ("/opt/miner/start.sh", "镜像烘焙值"),

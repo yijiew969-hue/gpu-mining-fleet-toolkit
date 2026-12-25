@@ -239,7 +239,7 @@ class TestLogHealth(unittest.TestCase):
         return minermon.analyze_miner(m, list(m.get("log") or []))
 
     def test_healthy_is_good(self):
-        m = self._m(log=["Total <IP>.0 TH/s accepted 3",
+        m = self._m(log=["Total 250.0 TH/s accepted 3",
                          "[gpu-install] install OK: 8 GPU(s) detected"])
         r = self._a(m)
         self.assertEqual(r["level"], "good")

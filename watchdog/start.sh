@@ -43,7 +43,7 @@ _dev_mode=$(sed -n "s/^DEV_MODE=//p" "${IMGTOOL_OC_CONF:-/etc/imgtool-oc.conf}" 
 if command -v nvidia-smi >/dev/null 2>&1; then
     if [ "$_dev_mode" = "index" ]; then
         # 老行为：nvidia-smi 索引列表。
-        # 用于 CUDA 枚举不稳的机器（如 <矿机1> 的 06:00.0 RmInitAdapter 失败会让
+        # 用于 CUDA 枚举不稳的机器（如 big 的 06:00.0 RmInitAdapter 失败会让
         # CUDA 枚举返回 0 张，此时 BDF 模式会直接拒绝启动，索引模式还能跑）。
         _dev=$(nvidia-smi --query-gpu=index --format=csv,noheader 2>/dev/null \
                | tr -d '\r' | grep -E '^[0-9]+$' | tr '\n' ',' | sed 's/,$//')

@@ -409,7 +409,7 @@ def _networkd(opts, files, ip, pfx, gw, dnss) -> ChangePlan:
     old_rc = files.get("/etc/resolv.conf")
     if old_rc is not None:
         _rc = old_rc.decode("utf-8", "replace")
-        if "<IP>.30." in _rc or "WSL" in _rc:
+        if "172.30." in _rc or "WSL" in _rc:
             plan.files_put["/etc/resolv.conf"] = (
                 b"# imgtool: base image had a build-host resolv.conf (WSL)\n"
                 b"nameserver 127.0.0.53\n"

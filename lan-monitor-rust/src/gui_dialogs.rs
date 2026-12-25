@@ -669,7 +669,7 @@ pub fn open_gpu_oc(app: &mut MonitorApp) {
     };
     let (gc, gm, gp, gcap) = (split("gpu_core"), split("gpu_mem"), split("gpu_power"), split("gpu_cap"));
     // 档位预填 (2026-12-20): gpu_* 每卡覆盖优先; 空则回退 core/mem/power/cap 列表
-    // 第 i 项 —— agent 把每卡档位放在这些字段 (实测: <矿机1> core="-50,50,100,...",
+    // 第 i 项 —— agent 把每卡档位放在这些字段 (实测: big core="-50,50,100,...",
     // <矿机2> core="100,400,400,400", DESKTOP core="2600" 单值)。
     // 列表仅 1 项且卡数>1 → 视为全局值, 铺满所有卡 (即"该卡用全局值")。
     let (core_l, mem_l, power_l, cap_l) = (split("core"), split("mem"), split("power"), split("cap"));
@@ -1335,8 +1335,8 @@ pub fn powermap_window(ctx: &Context, app: &mut MonitorApp, open: &mut bool) {
             ui.separator();
             // 三列高度 = 窗口剩余空间（减列头 ~24px + 底部提示行 ~28px），随窗口缩放；
             // 下面 min=max 强制撑满（内容少也占满列高 → 又高又能随窗口拉伸），
-            // 下限 <IP> 防窗口压扁时挤没。
-            let col_h = (ui.available_height() - 52.0).clamp(<IP>.0, 4000.0);
+            // 下限 160 防窗口压扁时挤没。
+            let col_h = (ui.available_height() - 52.0).clamp(160.0, 4000.0);
             ui.horizontal(|ui| {
                 ui.set_width(ui.available_width());
                 ui.columns(3, |cols| {

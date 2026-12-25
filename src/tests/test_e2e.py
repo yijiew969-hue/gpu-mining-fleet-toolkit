@@ -191,8 +191,8 @@ class TestEndToEnd(unittest.TestCase):
     def test_gpu_package_flow(self):
         """显卡包: 空间校验拒绝 + 小包全链路 (执行/读回/procd 启用)"""
         from imgtool.session import Session, SessionError
-        <矿机1> = os.path.join(self.work, "<矿机1>.run")
-        with open(<矿机1>, "wb") as f:
+        big = os.path.join(self.work, "big.run")
+        with open(big, "wb") as f:
             f.truncate(100 * 1024 * 1024)      # > OpenWrt 根分区剩余 (~73MB)
         small = os.path.join(self.work, "fake-gpu.run")
         with open(small, "w", encoding="utf-8") as f:
@@ -201,7 +201,7 @@ class TestEndToEnd(unittest.TestCase):
         s = Session()
         s.open(self.img)
         with self.assertRaises(SessionError):
-            s.plan_gpu(<矿机1>)
+            s.plan_gpu(big)
         plan = s.plan_gpu(small)
         self.assertTrue(any("头文件" in w for w in plan.warnings),
                         plan.warnings)          # OpenWrt 无头文件 → 警告
@@ -255,14 +255,14 @@ class TestEndToEnd(unittest.TestCase):
         with open(os.path.join(mdir, "note.txt"), "w") as f:
             f.write("lib-ish")
 
-        <矿机1> = os.path.join(self.work, "huge.bin")
-        with open(<矿机1>, "wb") as f:
+        big = os.path.join(self.work, "huge.bin")
+        with open(big, "wb") as f:
             f.truncate(100 * 1024 * 1024)
 
         s = Session()
         s.open(self.img)
         with self.assertRaises(SessionError):
-            s.plan_mining(<矿机1>, pool="stratum+tcp://p:1", wallet="WALLET1")
+            s.plan_mining(big, pool="stratum+tcp://p:1", wallet="WALLET1")
         s.plan_mining(binp, pool="stratum+tcp://rvn.2miners.com:6060",
                       wallet="R999WALLET", algo="kawpow", worker="",
                       oc_mem="8000")

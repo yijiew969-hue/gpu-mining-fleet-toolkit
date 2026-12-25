@@ -93,7 +93,7 @@ COIN_ALGO: dict[str, str] = {
 }
 COIN_POOLS: dict[str, list[str]] = {
     "PRL (Pearl)": [
-        # 2026-12 矿队现行: 美国节点 SSL (<矿机1>/<矿机2> 等全部在挖); 其余为备选
+        # 2026-12 矿队现行: 美国节点 SSL (big/<矿机2> 等全部在挖); 其余为备选
         "stratum+ssl://prl-us.kryptex.network:8048",      # Kryptex 美国 (默认)
         "stratum+ssl://prl-hk.kryptex.network:8048",      # Kryptex 港
         "stratum+ssl://prl-jp.kryptex.network:8048",      # Kryptex 日
@@ -337,21 +337,46 @@ def _oc_block(oc_core: str, oc_mem: str, oc_power: str,
         '    done',
         '    printf "%s" "$_o"',
         '}',
+        '# 各项先算出每卡展开值(含掉卡惩罚): 既给 ARGS 用, 也写进下面的生效记录',
+        '_core_v=""; _mem_v=""; _pow_v=""; _cap_v=""',
         '[ -n "$_oc_fc" ] && [ -n "$OC_CORE" ] && '
-        'ARGS="$ARGS $_oc_fc $(_oc_expand "$OC_CORE" "$GPU_CORE" "$_oc_n" "$PEN_G" "$PEN_GPU")"',
+        '_core_v=$(_oc_expand "$OC_CORE" "$GPU_CORE" "$_oc_n" "$PEN_G" "$PEN_GPU")',
         '[ -n "$_oc_fm" ] && [ -n "$OC_MEM" ] && '
-        'ARGS="$ARGS $_oc_fm $(_oc_expand "$OC_MEM" "$GPU_MEM" "$_oc_n" 0 "")"',
+        '_mem_v=$(_oc_expand "$OC_MEM" "$GPU_MEM" "$_oc_n" 0 "")',
         '[ -n "$_oc_fp" ] && [ -n "$OC_POWER" ] && '
-        'ARGS="$ARGS $_oc_fp $(_oc_expand "$OC_POWER" "$GPU_POWER" "$_oc_n" 0 "")"',
+        '_pow_v=$(_oc_expand "$OC_POWER" "$GPU_POWER" "$_oc_n" 0 "")',
         '# 频率上限: 独立于偏移, 让偏移带来的降压真正变成省电',
         '_oc_fcap=""',
         '[ "$OC_CORE_MODE" != "fixed" ] && [ -n "$OC_CAP" ] && _oc_fcap="--gpu-lcore"',
-        '[ -n "$_oc_fcap" ] && ARGS="$ARGS $_oc_fcap $(_oc_expand "$OC_CAP" "$GPU_CAP" "$_oc_n")"',
+        '[ -n "$_oc_fcap" ] && _cap_v=$(_oc_expand "$OC_CAP" "$GPU_CAP" "$_oc_n")',
+        '[ -n "$_core_v" ] && ARGS="$ARGS $_oc_fc $_core_v"',
+        '[ -n "$_mem_v" ] && ARGS="$ARGS $_oc_fm $_mem_v"',
+        '[ -n "$_pow_v" ] && ARGS="$ARGS $_oc_fp $_pow_v"',
+        '[ -n "$_cap_v" ] && ARGS="$ARGS $_oc_fcap $_cap_v"',
+        '# ---- 生效记录(无歧义) ----',
+        '# 矿工命令行的 --gpu-core/--gpu-lcore 是**双义**的(偏移 vs 上限/定频), 靠回读方',
+        '# 猜语义已经出过事故: 偏移被上限顶掉、卡被锁死在 400MHz。这里在唯一知道语义的',
+        '# 地方把结论写死, agent 优先读本文件, 命令行只作兜底。',
+        '{',
+        '    echo "CORE_MODE=$OC_CORE_MODE"',
+        '    if [ "$OC_CORE_MODE" = "offset" ]; then',
+        '        echo "CORE_OFFSET=$_core_v"',   # 偏移(每卡列表)
+        '        echo "CORE_LOCK="',
+        '    else',
+        '        echo "CORE_OFFSET="',
+        '        echo "CORE_LOCK=$_core_v"',     # 定频(每卡列表)
+        '    fi',
+        '    echo "CAP=$_cap_v"',                 # 频率上限(每卡列表, 独立于定频)
+        '    echo "MEM=$_mem_v"',
+        '    echo "MEM_MODE=$OC_MEM_MODE"',
+        '    echo "POWER=$_pow_v"',
+        '    echo "POWER_MODE=$OC_POWER_MODE"',
+        '} > /run/imgtool-oc-effective.conf 2>/dev/null || true',
     ]
 
 
 def temp_stop_value(v) -> int:
-    """校验过热保护温度 (默认 105°C, 允许 50–<IP>)."""
+    """校验过热保护温度 (默认 105°C, 允许 50–115)."""
     s = str(v if v is not None else "").strip().rstrip("°C").strip()
     if not s:
         return TEMP_STOP_DEFAULT
@@ -359,8 +384,8 @@ def temp_stop_value(v) -> int:
         n = int(s)
     except ValueError:
         raise ValueError(f"过热保护温度须为整数 (°C): {v!r}") from None
-    if not 50 <= n <= <IP>:
-        raise ValueError(f"过热保护温度应在 50–<IP>°C 之间 (收到 {n}); "
+    if not 50 <= n <= 115:
+        raise ValueError(f"过热保护温度应在 50–115°C 之间 (收到 {n}); "
                          f"3070M 结温上限 105°C")
     return n
 
@@ -442,7 +467,7 @@ def start_script_body(*, pool: str, wallet: str, algo: str, worker: str,
             'if command -v nvidia-smi >/dev/null 2>&1; then',
             '    if [ "$_dev_mode" = "index" ]; then',
             '        # 老行为: nvidia-smi 索引列表。',
-            '        # 用于 CUDA 枚举不稳的机器 (如 <矿机1> 的 06:00.0 RmInitAdapter 失败会让',
+            '        # 用于 CUDA 枚举不稳的机器 (如 big 的 06:00.0 RmInitAdapter 失败会让',
             '        # CUDA 枚举返回 0 张, 此时 BDF 模式会直接拒绝启动, 索引模式还能跑)。',
             '        # 必须用 nvidia-smi 返回的*真实索引*, 不能生成 0..n-1:',
             '        # 掉一张卡后索引会不连续 (比如只返回 "1"), 生成 0 就会指向坏卡',

@@ -7,3 +7,17 @@
 #   工作区保留真值（工具行为不变）；仓库与克隆得到占位符版。
 #   真值找回 = .git/desens.pl（完整映射表）+ 本机 git config。
 * filter=desens
+# 源码走 code 版（不做「裸数字」替换、跳过 <矿机1>）：否则代码里的阈值/延时/变量名
+# 会被当成 IP 末位/矿机名替换掉，仓库里 6 个 .py 直接 SyntaxError（2026-12-26 修）。
+# 散文(.md/.txt)仍走上面的全量脱敏。
+*.py   filter=desens-code
+*.rs   filter=desens-code
+*.sh   filter=desens-code
+*.bat  filter=desens-code
+*.toml filter=desens-code
+*.json filter=desens-code
+*.spec filter=desens-code
+*.js   filter=desens-code
+*.html filter=desens-code
+*.css  filter=desens-code
+*.pl   filter=desens-code

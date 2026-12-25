@@ -22,9 +22,9 @@ ENERGY_NOW = r"C:\Users\<Win用户>\mienergy\energy_now.json"
 CONFIG = r"C:\Users\<Win用户>\mienergy\powermap\config.json"
 
 DEFAULT_SEED = {
-    "checked": ["<矿机4>+<矿机1>", "<矿机7> <矿机6>", "<矿机8>",
+    "checked": ["<矿机4>+big", "<矿机7> <矿机6>", "<矿机8>",
                 "<矿机11>（1×4050m） 7900xtx", "7卡"],
-    "links": [["<矿机4>+<矿机1>", "<矿机1>"], ["<矿机4>+<矿机1>", "<矿机4>"],
+    "links": [["<矿机4>+big", "big"], ["<矿机4>+big", "<矿机4>"],
               ["<矿机7> <矿机6>", "<矿机7>"], ["<矿机7> <矿机6>", "<矿机6>"],
               ["<矿机8>", "<矿机8>"], ["<矿机3>", "<矿机3>"], ["<矿机9>", "<矿机9>"]],
 }
@@ -84,7 +84,7 @@ class PowerMapWindow(tk.Toplevel):
         self._line_items = {}          # (plug, rig) -> canvas item id
         self._build()
         self._refresh()
-        self.after(<IP>, lambda: at.dark_titlebar(self))   # Win10 深色标题栏
+        self.after(250, lambda: at.dark_titlebar(self))   # Win10 深色标题栏
         self.after(3000, self._tick)
 
     # ---------------- 界面 ----------------

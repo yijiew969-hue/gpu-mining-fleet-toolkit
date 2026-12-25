@@ -341,7 +341,7 @@ def analyze_miner(m, log_lines=None, offline_sec=OFFLINE_SEC,
 
     # --- PCIe 链路健康 (降速 / 降宽 / AER 错误) ---
     # 为什么要在面板里体现: 显卡不是"突然掉线"的, 掉之前通常先降速
-    # (5.0->2.5 GT/s) 或累积可纠错错误。<矿机1> 实测: 第二块一分四板的口 3
+    # (5.0->2.5 GT/s) 或累积可纠错错误。big 实测: 第二块一分四板的口 3
     # 链路只训练到 2.5GT/s、没有设备, 而面板当时全绿, 只能靠人工 lspci 才发现。
     _links = m.get("links") or []
     _stub = set(_norm_bdf(b) for b in STUBBED_BDFS.get(
@@ -383,7 +383,7 @@ def analyze_miner(m, log_lines=None, offline_sec=OFFLINE_SEC,
                                         % (_bdf, dict((x.get("bdf"), x.get("width")) for x in _links).get(_bdf), _wm))
         # AER 可纠错错误: 端点 + **上游口** 都看。
         # 关键: 链路错误绝大多数记在上游口/一分四板的下游口上, 显卡端点
-        # 自己常年是 0 (<矿机1> 实测端点全 0、口上 RxErr+/BadTLP+)。只查端点会漏。
+        # 自己常年是 0 (big 实测端点全 0、口上 RxErr+/BadTLP+)。只查端点会漏。
         for x in _links:
             for _tag, _node in (("", x), ("上游口 ", x.get("up") or {})):
                 _aer = (_node or {}).get("aer") or {}
@@ -507,7 +507,7 @@ def analyze_miner(m, log_lines=None, offline_sec=OFFLINE_SEC,
                 "矿池算力只有本地的 %.0f%% (矿池30分钟均值 %s vs 本地 %s) "
                 "—— 份额在途丢失/被拒, 查 stale 与延迟"
                 % (_pct, _fmt_hs(pv["hs_30m"]), _fmt_hs(hr)))
-        elif _pct > <IP>:
+        elif _pct > 115:
             pool_notes.append(
                 "矿池算力比本地高 %.0f%% (矿池30分钟均值 %s vs 本地 %s) "
                 "—— 本地读数偏低或矿池在平滑/别的 worker 同名"
@@ -1048,7 +1048,7 @@ class MinerCore(object):
     def queue_oc_live(self, key, items):
         """热改单卡超频：只动 items 里列出的卡，不重启矿工。
 
-        items: [{"i": 0, "core": 350, "cap": 2900, "mem": 810, "power": <IP>}]
+        items: [{"i": 0, "core": 350, "cap": 2900, "mem": 810, "power": 250}]
                字段可省略 = 不改。
         """
         if key not in self.miners:
@@ -1874,7 +1874,7 @@ class App(tk.Tk):
         self.configure(bg=at.THEME["window"])
         self.minsize(1180, 720)
         at.watch(self)      # Windows 深浅色切换 → 界面实时跟随 (HIG: 尊重系统外观)
-        self.after(<IP>, lambda: at.dark_titlebar(self))   # Win10 深色标题栏
+        self.after(250, lambda: at.dark_titlebar(self))   # Win10 深色标题栏
 
         T = at.THEME
         # ---- 页眉: 大标题 + 收集端地址胶囊 (原"收集端监听…"长句 → 胶囊) ----
@@ -1907,23 +1907,23 @@ class App(tk.Tk):
         self.count_var = tk.StringVar(value="0 台")
         self.count_sub_var = tk.StringVar(value="等待上报…")
         at.stat_card(cards, "矿机", self.count_var, self.count_sub_var,
-                     width=<IP>, value_font=at.ui_font(13, "bold"))
+                     width=210, value_font=at.ui_font(13, "bold"))
         self.total_var = tk.StringVar(value="-")
         self.total_sub_var = tk.StringVar(value="暂无在线矿机")
         self.total_lbl = at.stat_card(cards, "总算力", self.total_var,
-                                      self.total_sub_var, width=<IP>,
+                                      self.total_sub_var, width=210,
                                       value_color_key="ok_text")["value"]
         # 矿池侧汇总: 不覆盖 total_var 的原文本
         self.pool_total_var = tk.StringVar(value="-")
         self.pool_total_sub_var = tk.StringVar(value="暂无矿池数据")
         self.pool_total_lbl = at.stat_card(cards, "矿池算力", self.pool_total_var,
-                                           self.pool_total_sub_var, width=<IP>,
+                                           self.pool_total_sub_var, width=210,
                                            value_color_key="ok_text")["value"]
         # 份额过时汇总: 全场 stale 计数 (1h / 24h), 按矿机各自统计后合计
         self.share_total_var = tk.StringVar(value="-")
         self.share_total_sub_var = tk.StringVar(value="近 1h / 24h")
         self.share_total_lbl = at.stat_card(cards, "过时份额", self.share_total_var,
-                                            self.share_total_sub_var, width=<IP>)["value"]
+                                            self.share_total_sub_var, width=210)["value"]
         # ---- 工具栏: ttk 扁平按钮; 破坏性=中性底+红字 (HIG), 不用红色实心 ----
         top2 = tk.Frame(self)
         top2.pack(fill="x", padx=(10, 16), pady=(10, 0))  # 首键左缘=16, 与卡片/表格对齐
@@ -2564,7 +2564,7 @@ class App(tk.Tk):
             ttk.Label(body, text=("%.0f W" % cur) if cur else "-",
                       width=widths[2], anchor="center").grid(row=i + 1, column=2)
             lo, hi = info.get("min"), info.get("max")
-            # 有些卡（如 3070 Laptop）只报上限，下限是占位值 → 显示 "≤<IP>"
+            # 有些卡（如 3070 Laptop）只报上限，下限是占位值 → 显示 "≤115"
             if lo is not None and hi is not None:
                 rng = "%.0f-%.0f" % (lo, hi)
             elif hi is not None:

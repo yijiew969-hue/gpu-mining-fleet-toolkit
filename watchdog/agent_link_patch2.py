@@ -16,7 +16,7 @@ if anchor not in src:
 
 ADD = '''            rec["aer"] = aer
             # 上游桥 / 一分四板的下游口: 链路错误绝大多数记在这里,
-            # 显卡端点自己的 AER 常年是 0 (<矿机1> 实测: 口上 RxErr+/BadTLP+,
+            # 显卡端点自己的 AER 常年是 0 (big 实测: 口上 RxErr+/BadTLP+,
             # 端点全 0)。父目录名的 basename 就是上游设备的 BDF。
             try:
                 _up = os.path.dirname(d)

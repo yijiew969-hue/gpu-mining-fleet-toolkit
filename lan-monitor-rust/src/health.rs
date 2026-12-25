@@ -676,7 +676,7 @@ gpu-install.log)",
                         fmt_hs(pv.hs_30m),
                         fmt_hs(Some(hrv))
                     ));
-                } else if pct > <IP>.0 {
+                } else if pct > 115.0 {
                     pool_notes.push(format!(
                         "矿池算力比本地高 {:.0}% (矿池30分钟均值 {} vs 本地 {}) \
 —— 本地读数偏低或矿池在平滑/别的 worker 同名",

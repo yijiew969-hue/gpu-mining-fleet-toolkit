@@ -24,7 +24,7 @@ print(\"percard=\"+\",\".join(str(int((g.get(\"hashrate\") or 0)/1e12)) for g in
   echo "### $name"
   echo "$out"
 }
-for h in <IP>:<矿机1> <IP>:<矿机3> <IP>:<矿机4> <IP>:<矿机6> <IP>:<矿机7> <IP>:<矿机8>; do
+for h in <IP>:big <IP>:<矿机3> <IP>:<矿机4> <IP>:<矿机6> <IP>:<矿机7> <IP>:<矿机8>; do
   check "${h%%:*}" "${h#*:}" &
 done
 wait
