@@ -340,7 +340,7 @@ class TestLogHealth(unittest.TestCase):
         m.update(self._m())
         m["log"] = minermon.deque(["NVRM: Xid 79: GPU has fallen off the bus"],
                                   maxlen=50)
-        r = core.analyze("1.2.3.4")
+        r = core.analyze_now("1.2.3.4")
         self.assertEqual(r["level"], "bad",
                          "Core.analyze 未读取已存日志: %r" % (r,))
 
@@ -355,10 +355,11 @@ class TestReboot(unittest.TestCase):
                                  "heartbeat": False}, "<IP>.5")
 
     def test_reboot_queued_and_delivered_once(self):
-        """重启指令: 只在"状态包"里下发, 且最多重投一次后删除。
+        """重启指令: 只在"状态包"里下发, 且**发一次就出队**(不重投)。
 
-        (旧实现是"发一次就删", 但那样会在增量包里被取走而丢失 —— 见
-         TestCommandDelivery。现在改成: 状态包发一次、保留, 第二次发完删除。)
+        双发机制对超频/改名是安全的(幂等), 但对重启/关机不是 —— 机器重启回来后
+        第二次投递会让它再重启一次(实测留下一条只有 42 秒的 boot 记录)。
+        所以一次性动作: 状态包发一次、立刻删除, 之后不再下发。
         """
         self.core.queue_reboot("<IP>.5")
         state = {"name": "t", "ip": "<IP>.5", "gpus": [], "heartbeat": True}
@@ -366,12 +367,11 @@ class TestReboot(unittest.TestCase):
         cmd = resp["commands"][0]
         self.assertEqual(cmd["type"], "reboot")
         self.assertEqual(cmd["delay"], 3)
-        # 第一次保留(防响应丢失) → 第二次重投后删除
-        resp2 = self.core.handle_report(state, "<IP>.5")
-        self.assertEqual(len(resp2["commands"]), 1, "应重投一次")
+        # 一次性动作: 发完即出队
+        self.assertFalse(self.core.pending.get("<IP>.5"), "重启应发一次就出队")
         # 之后不再下发 (否则会反复重启)
-        resp3 = self.core.handle_report(state, "<IP>.5")
-        self.assertEqual(resp3["commands"], [])
+        resp2 = self.core.handle_report(state, "<IP>.5")
+        self.assertEqual(resp2["commands"], [])
 
     def test_reboot_offline_rejected(self):
         with self.assertRaises(ValueError):
@@ -655,9 +655,13 @@ class TestCommandDelivery(unittest.TestCase):
         self.assertNotIn("_sent", resp["commands"][0], "内部标记不该下发")
 
     def test_command_resent_once_then_removed(self):
-        """状态包发出后指令要保留一轮 (防响应丢失), 第二次才删。"""
+        """幂等指令(超频/改名/清惩罚): 状态包发出后保留一轮 (防响应丢失), 第二次才删。
+
+        不能用 reboot/shutdown 测这条 —— 一次性动作是"发一次就出队"(见
+        test_reboot_queued_and_delivered_once)。
+        """
         self.core.handle_report(self._state(), "1.2.3.4")
-        self.core.queue_shutdown("1.2.3.4")
+        self.core.queue_clear_penalty("1.2.3.4")
         r1 = self.core.handle_report(self._state(), "1.2.3.4")
         self.assertEqual(len(r1["commands"]), 1)
         self.assertTrue(self.core.pending.get("1.2.3.4"), "第一次后应保留")
@@ -679,19 +683,23 @@ class TestCommandDelivery(unittest.TestCase):
         resp = self.core.handle_report(self._state(), "1.2.3.4")
         self.assertEqual(len(resp["commands"]), 1, "指令不能丢")
 
-    def test_offline_miner_rejects_shutdown(self):
-        """离线的矿机不该接受关机指令 (否则用户以为点了)。"""
-        self.core.handle_report(self._state(), "1.2.3.4")
-        self.core.miners["1.2.3.4"]["last_seen"] = time.time() - 999
-        with self.assertRaises(ValueError) as cm:
-            self.core.queue_shutdown("1.2.3.4")
-        self.assertIn("离线", str(cm.exception))
+    def test_offline_miner_accepts_shutdown(self):
+        """离线的矿机**照样入队**关机指令 (刻意行为, 别改回拒绝)。
 
-    def test_offline_miner_rejects_reboot(self):
+        理由(见 queue_shutdown 注释): 驱动卡死的机器会停止上报(状态掉成"离线"),
+        但它其实还在跑 —— 这时拒发才是死路。入队后它回网的第一条状态包就会执行。
+        """
         self.core.handle_report(self._state(), "1.2.3.4")
         self.core.miners["1.2.3.4"]["last_seen"] = time.time() - 999
-        with self.assertRaises(ValueError):
-            self.core.queue_reboot("1.2.3.4")
+        self.core.queue_shutdown("1.2.3.4")
+        self.assertTrue(self.core.pending.get("1.2.3.4"), "离线也应入队")
+
+    def test_offline_miner_accepts_reboot(self):
+        """同上: 离线也入队, 回网第一条状态包执行。"""
+        self.core.handle_report(self._state(), "1.2.3.4")
+        self.core.miners["1.2.3.4"]["last_seen"] = time.time() - 999
+        self.core.queue_reboot("1.2.3.4")
+        self.assertTrue(self.core.pending.get("1.2.3.4"), "离线也应入队")
 
 
 class TestShutdownCommand(unittest.TestCase):
