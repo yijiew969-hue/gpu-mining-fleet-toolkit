@@ -695,11 +695,16 @@ pub struct MonitorApp {
     pub crash_title: String,
     pub dlg_power_limit_open: bool,
     pub pl_title: String,
+    /// 打开弹窗时记住的目标机器 key。弹窗是非模态的, 期间在列表点另一行会让
+    /// app.selected 漂移 → 把 A 机器的每卡数值下发给 B 机器。应用一律用这个。
+    pub pl_key: String,
     pub pl_rows: Vec<PlRow>,
     pub pl_fill_all: String,
     pub pl_apply: Option<PlApply>,
     pub dlg_gpu_oc_open: bool,
     pub gpuoc_title: String,
+    /// 同 pl_key: 打开单卡超频弹窗时记住的目标机器, 防 app.selected 漂移发错机器
+    pub gpuoc_key: String,
     pub gpuoc_global: String,
     pub gpuoc_rows: Vec<[String; 4]>,
     /// 打开时的逐卡原值 (热改 diff 用, 对应 Python 的 gc/gcap/gm/gp 列表)
@@ -806,11 +811,13 @@ impl MonitorApp {
             crash_title: String::new(),
             dlg_power_limit_open: false,
             pl_title: String::new(),
+            pl_key: String::new(),
             pl_rows: Vec::new(),
             pl_fill_all: String::new(),
             pl_apply: None,
             dlg_gpu_oc_open: false,
             gpuoc_title: String::new(),
+            gpuoc_key: String::new(),
             gpuoc_global: String::new(),
             gpuoc_rows: Vec::new(),
             gpuoc_orig: Vec::new(),

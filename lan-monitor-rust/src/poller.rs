@@ -202,7 +202,7 @@ impl PullPoller {
             .to_string();
         {
             let mut core = self.core.lock().unwrap_or_else(|e| e.into_inner());
-            if let Err(e) = core.handle_report(&payload, ip) {
+            if let Err(e) = core.handle_report(&payload, ip, false) {
                 self.dbg(&format!("拉取入库失败 {}: {}", ip, e));
                 return false;
             }
@@ -259,9 +259,14 @@ impl PullPoller {
             .header("Content-Type", "application/json")
             .json(&body)
             .send();
-        if res.is_ok() {
+        // 必须看 HTTP 状态码: 只要 TCP 有响应就出队的话, agent 回 500/404
+        // (例如旧版没有 /cmd 路由) 也会被当成"已送达", 指令实际从未执行
+        let delivered = res.map(|r| r.status().is_success()).unwrap_or(false);
+        if delivered {
             let mut core = self.core.lock().unwrap_or_else(|e| e.into_inner());
             core.drop_pending(&key);
+        } else {
+            // 保留队列, 下轮重试
         }
     }
 

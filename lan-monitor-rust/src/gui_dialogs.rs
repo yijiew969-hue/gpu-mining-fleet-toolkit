@@ -438,6 +438,8 @@ pub fn open_power_limit(app: &mut MonitorApp) {
     }
     app.pl_rows = rows;
     app.pl_title = format!("功耗限制 — {name}");
+    // 记住目标机器 (弹窗非模态, 应用时 app.selected 可能已漂移)
+    app.pl_key = app.selected.clone().unwrap_or_default();
     app.pl_fill_all.clear();
     app.dlg_power_limit_open = true;
 }
@@ -575,6 +577,12 @@ pub fn power_limit_window(ctx: &Context, app: &mut MonitorApp, open: &mut bool) 
             .unwrap_or(Value::Null)
     };
     let oc = snap.get("oc").cloned().unwrap_or(Value::Null);
+    // i 必须在合理卡数内: 值过大会让下面 0..=max_idx 基本不终止(GUI 主线程卡死),
+    // 负数则 0..=max_idx 是空区间、该卡功耗被静默丢弃
+    let new_vals: Vec<(i64, i64)> = new_vals
+        .into_iter()
+        .filter(|(i, _)| (0.<IP>).contains(i))
+        .collect();
     let max_idx = new_vals.iter().map(|(i, _)| *i).max().unwrap_or(0);
     let cur_gp: Vec<String> = jstr(&oc, "gpu_power")
         .split(',')
@@ -599,13 +607,23 @@ pub fn power_limit_window(ctx: &Context, app: &mut MonitorApp, open: &mut bool) 
         .collect();
     let desc = descs.join("、");
     let name = app.pl_title.trim_start_matches("功耗限制 — ").to_string();
+    // agent 上报的 core/mem/power 可能是每卡 CSV(如 "-50,50,100,100,100,100"),
+    // 而 queue_oc 的全局单值字段只收整数 → 塞进去整单拒绝, 功耗限制永远下发失败。
+    // 含逗号的一律置空(=不改全局), 每卡值本来就走 gpu_core/gpu_mem 字段。
+    let _single = |s: String| -> String {
+        if s.contains(',') { String::new() } else { s }
+    };
     // 存好参数, 弹确认框 (确认动作在 gui.rs 的 do_confirm 里执行)
     app.pl_apply = Some(crate::gui::PlApply {
-        key: app.selected.clone().unwrap_or_default(),
+        key: if app.pl_key.is_empty() {
+            app.selected.clone().unwrap_or_default()
+        } else {
+            app.pl_key.clone()
+        },
         gpu_power: gp_str,
-        oc_core: jstr(&oc, "core"),
-        oc_mem: jstr(&oc, "mem"),
-        oc_power: jstr(&oc, "power"),
+        oc_core: _single(jstr(&oc, "core")),
+        oc_mem: _single(jstr(&oc, "mem")),
+        oc_power: _single(jstr(&oc, "power")),
         oc_gpu_core: jstr(&oc, "gpu_core"),
         oc_gpu_mem: jstr(&oc, "gpu_mem"),
         oc_core_mode: jstr(&oc, "core_mode"),
@@ -713,6 +731,7 @@ pub fn open_gpu_oc(app: &mut MonitorApp) {
         )
     };
     app.gpuoc_title = format!("单卡超频 — {name}");
+    app.gpuoc_key = key;
     app.dlg_gpu_oc_open = true;
 }
 
@@ -771,7 +790,13 @@ pub fn gpu_oc_window(ctx: &Context, app: &mut MonitorApp, open: &mut bool) {
         return;
     }
     let Some(act) = action else { return };
-    let key = app.selected.clone().unwrap_or_default();
+    // 用打开时记住的目标机器: 弹窗非模态, 期间在列表点另一行会让 app.selected
+    // 漂移, 把 A 机器的每卡数值/GPU 序号下发给 B 机器
+    let key = if app.gpuoc_key.is_empty() {
+        app.selected.clone().unwrap_or_default()
+    } else {
+        app.gpuoc_key.clone()
+    };
     let name = app
         .gpuoc_title
         .trim_start_matches("单卡超频 — ")

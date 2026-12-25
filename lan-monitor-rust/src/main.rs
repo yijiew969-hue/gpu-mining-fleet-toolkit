@@ -104,7 +104,7 @@ fn selftest() -> i32 {
         "log": "line1\nline2\n",
     });
     let rc = (|| -> Result<(), String> {
-        core.handle_report(&report, "127.0.0.1").map_err(|e| e)?;
+        core.handle_report(&report, "127.0.0.1", true).map_err(|e| e)?;
         let rows = core.rows();
         if rows[0]["name"] != serde_json::json!("rig01") {
             return Err("rows name != rig01".into());
@@ -115,17 +115,17 @@ fn selftest() -> i32 {
         }
         core.queue_oc("<IP>", "1200", "8500", "130", "", "", "", "", "", "", "", "")
             .map_err(|e| e)?;
-        let resp = core.handle_report(&report, "127.0.0.1").map_err(|e| e)?;
+        let resp = core.handle_report(&report, "127.0.0.1", true).map_err(|e| e)?;
         if resp["commands"][0]["core"] != serde_json::json!("1200") {
             return Err("cmd core != 1200".into());
         }
         // 重投语义: 指令第 1 条状态包发出后不删除(标记已发), 第 2 条
         // 状态包再发一次才真正删除 —— 防"状态包发出但响应丢了"。
-        let resp2 = core.handle_report(&report, "127.0.0.1").map_err(|e| e)?;
+        let resp2 = core.handle_report(&report, "127.0.0.1", true).map_err(|e| e)?;
         if resp2["commands"][0]["core"] != serde_json::json!("1200") {
             return Err("cmd resend != 1200".into());
         }
-        let resp3 = core.handle_report(&report, "127.0.0.1").map_err(|e| e)?;
+        let resp3 = core.handle_report(&report, "127.0.0.1", true).map_err(|e| e)?;
         if resp3["commands"].as_array().map(|a| a.len()) != Some(0) {
             return Err("cmd not cleared".into());
         }

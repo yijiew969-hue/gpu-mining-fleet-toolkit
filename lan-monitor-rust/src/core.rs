@@ -393,7 +393,7 @@ impl MinerCore {
     // ---- 上报 ----
 
     /// 接收矿机上报 (实时日志 + 周期状态包)。Err(消息) 对应 Python 的 ValueError → HTTP 400。
-    pub fn handle_report(&mut self, payload: &Value, client_ip: &str) -> Result<Value, String> {
+    pub fn handle_report(&mut self, payload: &Value, client_ip: &str, dispatch: bool) -> Result<Value, String> {
         if !payload.is_object() {
             return Err("上报须为 JSON 对象".into());
         }
@@ -425,7 +425,9 @@ impl MinerCore {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .trim()
-            .to_string();
+            // 必须与 poller::deliver_cmds 的 key 规则一致(那边 to_lowercase):
+            // 大小写不统一会算出两个不同 key, 拉取模式下 peek 不到队列、指令全发不出
+            .to_lowercase();
         let key = if !mac.is_empty() {
             mac.clone()
         } else if !mid.is_empty() {
@@ -438,6 +440,7 @@ impl MinerCore {
 
         // 以前按 IP 记的 → 把旧行整体接过来, 保住日志/份额/告警历史
         if !self.miners.contains_key(&key) && key != ip {
+            let mut old_key = ip.clone();
             let mut old = self.miners.remove(&ip);
             if old.is_none() {
                 let hit = self.miners.iter().find_map(|(k2, m2)| {
@@ -449,12 +452,32 @@ impl MinerCore {
                     }
                 });
                 if let Some(k2) = hit {
+                    old_key = k2.clone();
                     old = self.miners.remove(&k2);
                 }
             }
             if let Some(mut old) = old {
                 old.migrated_from = Some(ip.clone());
                 old.key = key.clone();
+                // 关联状态必须跟着搬: 否则迁移前排队的指令永远发不出去(pending 孤儿),
+                // 体检"首次出现时刻"、30s 采样节流也全部断档重来
+                for src in [old_key.clone(), ip.clone()] {
+                    if src == key {
+                        continue;
+                    }
+                    if let Some(p) = self.pending.remove(&src) {
+                        self.pending.entry(key.clone()).or_default().extend(p);
+                    }
+                    if let Some(h) = self.health.remove(&src) {
+                        self.health.insert(key.clone(), h);
+                    }
+                    if let Some(r) = self.reason_seen.remove(&src) {
+                        self.reason_seen.entry(key.clone()).or_default().extend(r);
+                    }
+                    if let Some(t) = self.last_sample.remove(&src) {
+                        self.last_sample.insert(key.clone(), t);
+                    }
+                }
                 self.miners.insert(key.clone(), old);
             }
         }
@@ -664,6 +687,17 @@ impl MinerCore {
             }
             // 写盘失败不能让指令投递被跳过
             rotate_if_big(&m.log_path, log_rotate_limit());
+            // 份额追踪器: 每台矿机一个, 首建时从落盘日志回补近 24h 事件。
+            // 必须在**写入本次 chunk 之前**建并回补 —— 否则刚写进文件的行会被
+            // backfill 读到一次、下面 feed_line 又灌一次, 收集端启动后每台机器
+            // 第一块的 accepted/stale 事件被计两遍。
+            if m.shares.is_none() {
+                let mut tr = ShareTracker::new();
+                if m.log_path.is_file() {
+                    let _ = tr.backfill(&m.log_path, 8 * 1024 * 1024);
+                }
+                m.shares = Some(tr);
+            }
             let write_res = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
@@ -679,14 +713,6 @@ impl MinerCore {
                 m.log.push_back(line.clone());
                 if m.log.len() > TAIL_LINES {
                     m.log.pop_front();
-                }
-                // 份额追踪器: 每台矿机一个, 首建时从落盘日志回补近 24h 事件
-                if m.shares.is_none() {
-                    let mut tr = ShareTracker::new();
-                    if m.log_path.is_file() {
-                        let _ = tr.backfill(&m.log_path, 8 * 1024 * 1024);
-                    }
-                    m.shares = Some(tr);
                 }
                 if let Some(tr) = m.shares.as_mut() {
                     let _ = tr.feed_line(&line);
@@ -707,8 +733,12 @@ impl MinerCore {
         }
 
         // ---- 指令下发: 只跟随"状态包", 且要能应付重投 ----
+        // dispatch=false 时(拉取模式)绝不碰指令队列: 之前 fetch 走这条路径会把
+        // pending 消费掉塞进返回值, 而 poller 把返回值丢弃 → reboot/shutdown 永远
+        // 发不出去、幂等指令一次失败就静默丢失。拉取模式的投递统一交给
+        // poller::deliver_cmds (peek → POST /cmd → 2xx 才出队)。
         let is_state = vlist(payload.get("gpus").unwrap_or(&Value::Null)).is_some();
-        if !is_state {
+        if !is_state || !dispatch {
             return Ok(json!({"commands": []}));
         }
         let Some(pend) = self.pending.get_mut(&key) else {
@@ -876,7 +906,14 @@ impl MinerCore {
                 if !Self::is_int_str(v) {
                     return Err(format!("GPU{idx} 的 {f} 须为整数: {v:?}"));
                 }
-                row.insert(f.into(), json!(v.parse::<i64>().unwrap_or(0)));
+                // 超长数字串能过 is_int_str 但 i64 溢出; 以前 unwrap_or(0) 会静默下发 0
+                let n = match v.parse::<i64>() {
+                    Ok(n) => n,
+                    Err(_) => {
+                        return Err(format!("GPU{idx} 的 {f} 数值超出范围: {v:?}"));
+                    }
+                };
+                row.insert(f.into(), json!(n));
                 has = true;
             }
             if has {

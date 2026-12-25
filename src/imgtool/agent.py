@@ -63,7 +63,16 @@ def run(cmd, timeout=8):
                              universal_newlines=True)
         out, _ = p.communicate(timeout=timeout)
         return out or ""
-    except Exception:
+    except subprocess.TimeoutExpired:
+        # 必须 kill+回收: 不杀的话挂死的子进程(nvidia-smi 遇死卡/systemctl 卡住)
+        # 会一直占着 PIPE 和进程表, 每次调用都漏一个
+        try:
+            p.kill()
+            p.communicate()
+        except Exception:                            # noqa: BLE001
+            pass
+        return ""
+    except Exception:                                # noqa: BLE001
         return ""
 
 
@@ -74,7 +83,14 @@ def run_ok(cmd, timeout=8):
                              stderr=subprocess.DEVNULL)
         p.communicate(timeout=timeout)
         return p.returncode == 0
-    except Exception:
+    except subprocess.TimeoutExpired:
+        try:
+            p.kill()
+            p.communicate()
+        except Exception:                            # noqa: BLE001
+            pass
+        return False
+    except Exception:                                # noqa: BLE001
         return False
 
 
@@ -430,16 +446,17 @@ def gpu_list():
             d["hashrate_str"] = _hs(hr)
             d["shares_ok"] = a.get("accepted_shares")
             d["shares_bad"] = a.get("invalid_shares")
-            if a.get("temperature_c") is not None:
-                d["temp"] = int(a["temperature_c"])
-            if a.get("power_w") is not None:
-                d["power"] = float(a["power_w"])
-            if a.get("fan_pct") is not None:
-                d["fan"] = int(a["fan_pct"])
-            if a.get("core_clock_mhz"):
-                d["core_mhz"] = int(a["core_clock_mhz"])
-            if a.get("mem_clock_mhz"):
-                d["mem_mhz"] = int(a["mem_clock_mhz"])
+            # 矿工 API 字段同样走 _num: 某些矿工会返回 "GPU0"/"N/A"/"" 等非数字,
+            # 裸 int()/float() 一抛异常就炸掉 build_payload → stream_loop 反复重启、遥测全黑
+            def _put(key, val, cast=int):
+                n = _num(val, cast)
+                if n is not None:
+                    d[key] = n
+            _put("temp", a.get("temperature_c"))
+            _put("power", a.get("power_w"), float)
+            _put("fan", a.get("fan_pct"))
+            _put("core_mhz", a.get("core_clock_mhz"))
+            _put("mem_mhz", a.get("mem_clock_mhz"))
             if a.get("status"):
                 d["status"] = str(a["status"])
         res.append(d)
@@ -466,6 +483,8 @@ def maybe_rotate(path):
             tmp = path + ".new"
             with open(tmp, "w", encoding="utf-8") as f:
                 f.write(keep)
+                f.flush()
+                os.fsync(f.fileno())
             os.replace(tmp, path)
     except OSError:
         pass
@@ -570,7 +589,9 @@ class KernWatcher(object):
         # 去重集合别无限增长
         if len(self.seen) > 4000:
             self.seen = set(list(self.seen)[-1000:])
-        self.buf.extend(hits)
+        # 注意: 不再往 self.buf 塞 —— 调用方(即时上报路径)拿到返回值就直接发了,
+        # 再入队的话下一个 stat 周期 kern.drain() 会把同一批告警重发一遍。
+        # 即时上报失败时由调用方回填 self.buf。
         return hits
 
     def drain(self):
@@ -759,6 +780,10 @@ def post_report(url, payload, timeout=8):
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = json.loads(resp.read().decode("utf-8") or "{}")
+        # 收集端可能返回合法 JSON 但不是对象(null/[]/"str"); 不校验的话
+        # 调用方 data.get("commands") 直接 AttributeError 打爆上报循环
+        if not isinstance(data, dict):
+            data = {}
         return True, data
     except (urllib.error.URLError, ValueError, OSError):
         return False, {}
@@ -907,14 +932,20 @@ def stream_loop(shipper, url, tick=0.2, stat_every=5.0, stop_event=None):
                     dbg("紧急全量上报组装失败: %s" % e)
                 dbg("致命告警 → 已瞬时全量上报: %s"
                     % ", ".join(a.get("kind", "?") for a in alerts))
-            post_report(url, payload)
+            ok_a, _ = post_report(url, payload)
+            if not ok_a:
+                # 即时上报失败 → 回填队列, 留给下一个 stat 周期的 kern.drain() 重发
+                kern.buf.extend(alerts)
         if not chunk and not send_stat:
             continue
         if send_stat:
             payload = build_payload(shipper, log_chunk=chunk)
             snap.add(payload.get("gpus"), payload.get("hashrate_hs"),
                      payload.get("cpu_temp"))
-            check_stall(payload, now)
+            try:
+                check_stall(payload, now)
+            except Exception as e:                 # noqa: BLE001
+                dbg("check_stall 异常(跳过本轮停摆检测): %s" % e)
             payload["snapshot"] = snap.data()
             payload["alerts"] = kern.drain()
             last_stat = now
@@ -930,7 +961,11 @@ def stream_loop(shipper, url, tick=0.2, stat_every=5.0, stop_event=None):
                 dbg("上报已恢复")
             fails = 0
             if send_stat:
-                run_commands(data)
+                try:
+                    run_commands(data)
+                except Exception as e:             # noqa: BLE001
+                    # 单条指令出错不该拆掉整个上报循环
+                    dbg("run_commands 异常(不影响后续上报): %s" % e)
         else:
             fails += 1
             if fails == 1 or fails % 50 == 0:
@@ -991,6 +1026,8 @@ def apply_oc(cmd):
     tmp = OC_CONF + ".new"
     with open(tmp, "w") as f:
         f.write(content)
+        f.flush()
+        os.fsync(f.fileno())   # 矿机频繁硬断电: 不 fsync 的 rename 掉电可能留 0 字节配置
     os.replace(tmp, OC_CONF)
     if not any(vals.values()) and not (gpu_core or gpu_mem or gpu_power or gpu_cap):
         return
@@ -1083,17 +1120,25 @@ def _base_clock(idx):
     except Exception:                                # noqa: BLE001
         pass
     u = _gpu_uuid(idx) or ("idx%d" % idx)
-    if u in d:
-        return d[u]
+    # 缓存值必须是合理整数; 损坏(截断 JSON/字符串/负数)一律当 miss 重算,
+    # 否则 base+偏移 会折算出错误定频(叠加上涨那类 bug 复现)
+    cached = d.get(u)
+    if isinstance(cached, int) and not isinstance(cached, bool) and 800 <= cached <= 4000:
+        return cached
     cur = _sm_clock(idx)
     old = _core_offset(idx)
     if cur and old is not None:
         b = cur - old
         if 800 <= b <= 4000:
             d[u] = b
+            # 原子写 + fsync: 矿机频繁硬断电, 直接 open("w") 留下截断 JSON 会污染缓存
             try:
-                with open(BASE_FILE, "w") as f:
+                tmp = BASE_FILE + ".tmp"
+                with open(tmp, "w") as f:
                     json.dump(d, f)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp, BASE_FILE)
             except Exception:                        # noqa: BLE001
                 pass
             return b
@@ -1117,19 +1162,34 @@ def apply_oc_live(cmd):
             idx = int(it.get("i"))
         except (TypeError, ValueError):
             continue
-        cap = it.get("cap")
-        core = it.get("core")
-        mem = it.get("mem")
-        power = it.get("power")
+
+        def _i(v):
+            try:
+                return int(v)
+            except (TypeError, ValueError):
+                return None
+
+        raw_core, raw_cap = it.get("core"), it.get("cap")
+        core = _i(raw_core) if raw_core is not None else None
+        cap = _i(raw_cap) if raw_cap is not None else None
+        mem = _i(it.get("mem")) if it.get("mem") is not None else None
+        power = _i(it.get("power")) if it.get("power") is not None else None
+        # 非法值要跳过**该卡**而不是中断整批: 一条坏 item 不该让其余 GPU 全部被跳过
+        if raw_core is not None and core is None:
+            dbg("GPU%d 偏移值非法 %r, 跳过该卡" % (idx, raw_core))
+            continue
+        if raw_cap is not None and cap is None:
+            dbg("GPU%d 上限值非法 %r, 跳过该卡" % (idx, raw_cap))
+            continue
         lock = None
         if core is not None:
             base = _base_clock(idx)
             if base:
-                lock = base + int(core)
+                lock = base + core
             else:
                 dbg("GPU%d 偏移热改取不到基准, 该卡跳过" % idx)
         # 上限: 命令给了就用新的; 只改偏移时也要拿配置里的上限来钳, 保证永不越限
-        eff_cap = int(cap) if cap is not None else (_gpu_cap(idx) if core is not None else None)
+        eff_cap = cap if raw_cap is not None else (_gpu_cap(idx) if core is not None else None)
         if eff_cap is not None:
             lock = eff_cap if lock is None else min(lock, eff_cap)
         if core is not None and lock is not None:
@@ -1173,6 +1233,8 @@ def apply_rename(cmd):
     try:
         with open(tmp, "w") as f:
             f.write("\n".join(lines) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp, NAME_CONF)
     except OSError as e:
         dbg("写 %s 失败: %s" % (NAME_CONF, e))
@@ -1190,10 +1252,14 @@ def apply_rename(cmd):
                 txt = f.read()
             out = []
             for ln in txt.splitlines():
-                out.append("127.0.1.1\t" + name if ln.startswith("127.0.1.1")
-                           else ln)
+                # 整词匹配: 用 startswith("127.0.1.1") 会误伤 127.0.1.10/127.0.1.11
+                # 这类行, 把它们也改写成 127.0.1.1 丢掉原主机条目
+                out.append("127.0.1.1\t" + name
+                           if ln.split()[:1] == ["127.0.1.1"] else ln)
             with open(p + ".new", "w") as f:
                 f.write("\n".join(out) + "\n")
+                f.flush()
+                os.fsync(f.fileno())
             os.replace(p + ".new", p)
         except OSError:
             pass
@@ -1263,8 +1329,11 @@ def read_oc():
                     raw = f.read().decode("utf-8", "replace")
             except OSError:
                 continue
-            if "--gpu-core" not in raw and "--gpu-lmem" not in raw \
-                    and "--gpu-lcore" not in raw and "--gpu-mem" not in raw:
+            # 含任一已知 OC 标志的进程都要认: 只带功耗限制(--gpu-power, 核心/显存 off)
+            # 的矿工以前被 continue 跳过, 于是最准的 cmdline 来源失效、回退到烘焙值
+            if not any(t in raw for t in ("--gpu-core", "--gpu-lmem",
+                                          "--gpu-lcore", "--gpu-mem",
+                                          "--gpu-power")):
                 continue
             args = [a for a in raw.split("\x00") if a]
             core_v = lcore_v = None
@@ -1308,7 +1377,13 @@ def read_oc():
         for ln in txt.splitlines():
             if "=" in ln:
                 k, _, v = ln.partition("=")
-                got[k.strip().upper()] = v.strip()
+                v = v.strip()
+                # 烘焙值是 shell 赋值(OC_CORE='150'), 必须剥掉成对引号;
+                # 否则空值 '' 读成两个引号字符, 在下面 truthy 判定里被当成"已设置",
+                # 于是没超频的机器也上报 core="''" (确定性数据错)
+                if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+                    v = v[1:-1].strip()
+                got[k.strip().upper()] = v
         return got
 
     for path, src_name in ((OC_CONF, "覆盖文件"),

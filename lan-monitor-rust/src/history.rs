@@ -132,7 +132,12 @@ impl MinerHistory {
         Some(serde_json::json!({
             "samples": recent.len(),
             "time_range": [recent[0].time, recent[recent.len()-1].time],
-            "hashrate_min": hashrates.iter().cloned().fold(f64::INFINITY, f64::min).min(0.0).max(if hashrates.is_empty() {0.0} else {f64::NEG_INFINITY}),
+            // 注意: 不能写 .min(0.0) —— 那会把任何正的最小算力压成 0, hashrate_min 恒 0
+            "hashrate_min": if hashrates.is_empty() {
+                0.0
+            } else {
+                hashrates.iter().cloned().fold(f64::INFINITY, f64::min)
+            },
             "hashrate_max": if hashrates.is_empty() { 0.0 } else { hashrates.iter().cloned().fold(f64::NEG_INFINITY, f64::max) },
             "hashrate_avg": if hashrates.is_empty() { 0.0 } else { hashrates.iter().sum::<f64>() / hashrates.len() as f64 },
             "gpu_temp_max": if temps.is_empty() { Value::Null } else { serde_json::json!(temps.iter().cloned().fold(f64::NEG_INFINITY, f64::max)) },

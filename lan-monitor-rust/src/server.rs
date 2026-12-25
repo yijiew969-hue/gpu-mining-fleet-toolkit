@@ -24,8 +24,24 @@ pub fn port_in_use_message(port: u16, err: impl std::fmt::Display) -> String {
 }
 
 fn read_body(request: &mut tiny_http::Request) -> Vec<u8> {
+    // 上限 16MB: 防超大 POST 把收集端 OOM。
+    // (as_reader() 是 &mut dyn Read, trait object 上不能调 take, 所以手动分块读并限长)
+    const MAX_BODY: usize = 16 * 1024 * 1024;
     let mut buf = Vec::new();
-    let _ = request.as_reader().read_to_end(&mut buf);
+    let reader = request.as_reader();
+    let mut chunk = [0u8; 65536];
+    loop {
+        let n = match reader.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => n,
+        };
+        let room = MAX_BODY.saturating_sub(buf.len());
+        if n >= room {
+            buf.extend_from_slice(&chunk[..room]);
+            break;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    }
     buf
 }
 
@@ -61,11 +77,11 @@ fn handle_request(core: &SharedCore, request: &mut tiny_http::Request) -> tiny_h
 
     if method == "GET" {
         if path == "/api/pool" {
-            let rows = core.lock().unwrap().rows();
+            let rows = core.lock().unwrap_or_else(|e| e.into_inner()).rows();
             return json_response(200, &json!({"ok": 1, "pool_total": pool_total(&rows)}));
         }
         // 其余 GET 一律回全量快照 (与 Python 版兜底行为一致)
-        let mut core_g = core.lock().unwrap();
+        let mut core_g = core.lock().unwrap_or_else(|e| e.into_inner());
         let rows = core_g.rows();
         let online_rows: Vec<&Value> = rows
             .iter()
@@ -101,8 +117,8 @@ fn handle_request(core: &SharedCore, request: &mut tiny_http::Request) -> tiny_h
                 let payload = serde_json::from_slice::<Value>(&body)
                     .unwrap_or(Value::Null);
                 let ip = client_ip(request);
-                let mut core_g = core.lock().unwrap();
-                match core_g.handle_report(&payload, &ip) {
+                let mut core_g = core.lock().unwrap_or_else(|e| e.into_inner());
+                match core_g.handle_report(&payload, &ip, true) {
                     Ok(resp) => json_response(200, &resp),
                     Err(e) => json_response(400, &json!({"error": e})),
                 }
@@ -113,7 +129,7 @@ fn handle_request(core: &SharedCore, request: &mut tiny_http::Request) -> tiny_h
                 if k.is_empty() {
                     return json_response(400, &json!({"error": "缺少 key"}));
                 }
-                let gone = core.lock().unwrap().remove(&k, true);
+                let gone = core.lock().unwrap_or_else(|e| e.into_inner()).remove(&k, true);
                 json_response(
                     200,
                     &json!({"ok": if gone.is_some() { 1 } else { 0 }, "key": k, "found": gone.is_some()}),
@@ -127,7 +143,7 @@ fn handle_request(core: &SharedCore, request: &mut tiny_http::Request) -> tiny_h
                 }
                 let delay = data.get("delay").and_then(|v| v.as_i64()).unwrap_or(if path == "/api/shutdown" { 5 } else { 3 });
                 let res = {
-                    let mut core_g = core.lock().unwrap();
+                    let mut core_g = core.lock().unwrap_or_else(|e| e.into_inner());
                     if path == "/api/shutdown" {
                         core_g.queue_shutdown(&k, delay)
                     } else {
@@ -153,7 +169,7 @@ fn handle_request(core: &SharedCore, request: &mut tiny_http::Request) -> tiny_h
                         hours = v.parse().unwrap_or(1.0);
                     }
                 }
-                let core_g = core.lock().unwrap();
+                let core_g = core.lock().unwrap_or_else(|e| e.into_inner());
                 if key.is_empty() || !core_g.miners.contains_key(&key) {
                     return json_response(404, &json!({"error": "矿机不存在"}));
                 }
