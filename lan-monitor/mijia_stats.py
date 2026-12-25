@@ -109,6 +109,10 @@ def query(start_s, end_s, price=None):
     out.append("（合计只计勾选设备；标 * 的未勾选，不计费）")
     tot = 0.0
     devs = {}
+    # 占比的分母必须是**最终合计**: 不能用循环里的累加小计 (列表按用电降序,
+    # 每行拿 k/截至当前小计 算百分比全错, 而且与合计行不自洽)
+    grand = sum(float(y.get("power_consumption") or 0)
+                for y in dd if (y.get("device_name") or "") in checked)
     for x in sorted(dd, key=lambda y: -(y.get("power_consumption") or 0)):
         k = float(x.get("power_consumption") or 0)
         nm = x.get("device_name") or ""
@@ -116,9 +120,13 @@ def query(start_s, end_s, price=None):
             tot += k
             devs[nm] = k
         mark = "" if nm in checked else " *"
+        # percentage 为 0 是合法值, 不能用 `or` 当"缺失"判断
+        _pct = x.get("percentage")
+        if _pct is None:
+            _pct = k / grand * 100 if grand else 0
         out.append("%-26s %12.3f %9.1f%% %9.2f%s"
                    % ((nm + mark)[:26], k,
-                      x.get("percentage") or (k / tot * 100 if tot else 0), k * price,
+                      _pct, k * price,
                       "" if nm in checked else ""))
     out.append("%-26s %12.3f %10s %9.2f" % ("合计", tot, "", tot * price))
     days = (t1 - t0).days + 1

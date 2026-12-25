@@ -402,7 +402,11 @@ class PoolWatcher(object):
 #   2026-10-27 11:34:32 stale      GPU 7  lat 22134ms
 #   2026-10-27 12:53:44 accepted   GPU 1  lat 150ms  diff 9.01 PH  effort 78%
 # ---------------------------------------------------------------------------
-_SHARE_ACC_RE = re.compile(r"accepted\s+GPU\s+(\d+)(?:\s+lat\s+(\d+)ms)?", re.I)
+# 兼容三种实际在用的 accepted 写法 (实机日志验证过):
+#   "accepted   GPU 1  lat 150ms ..."        peakminer 标准
+#   "share accepted: GPU0 246ms"             <矿机10>/DESKTOP 实机 1024 条, 冒号+无 lat 前缀
+_SHARE_ACC_RE = re.compile(
+    r"accepted\s*:?\s*GPU\s*(\d+)(?:\s+(?:lat\s+)?(\d+)ms)?", re.I)
 _SHARE_STALE_RE = re.compile(r"stale\s+GPU\s+(\d+)\s+lat\s+(\d+)ms", re.I)
 
 # SRBMiner-MULTI 的格式完全不同, 卡号在前:
@@ -412,6 +416,12 @@ _SHARE_ACC_SRB_RE = re.compile(
     r"GPU(\d+)\[t\d+\]\s+share\s+accepted\s*\[\s*(\d+)ms\s*\]", re.I)
 _SHARE_STALE_SRB_RE = re.compile(
     r"GPU(\d+)\[t\d+\]\s+share\s+(?:stale|dead|expired)\s*\[\s*(\d+)ms\s*\]", re.I)
+# SRB 的过时份额还有另一种写法 (实测 166 条, 无延迟):
+#   "GPU3[t1] share rejected [stale share] [pearlhash][7]"
+# 注意不要把 "share rejected [low difficulty]" 之类算成 stale —— 只认 stale share。
+_SHARE_STALE_SRB2_RE = re.compile(
+    r"GPU(\d+)\[t\d+\]\s+share\s+rejected\s*\[\s*stale share\s*\]"
+    r"(?:\s+lat\s+(\d+)ms)?", re.I)
 
 # 延迟分档(毫秒): 矿池正常往返 200-400ms; >1.5s 说明线路/丢包已经影响份额有效性
 LAT_FAST = 500
@@ -471,9 +481,16 @@ class ShareTracker(object):
             self._st.append((ts, int(m.group(1)), int(m.group(2))))
             n += 1
         else:
-            m = _SHARE_STALE_SRB_RE.search(line)
+            # SRB 两种过时写法: 带延迟的 [stale|dead|expired]、以及
+            # "share rejected [stale share]" (实测 166 条, 无延迟)
+            m = (_SHARE_STALE_SRB_RE.search(line)
+                 or _SHARE_STALE_SRB2_RE.search(line))
             if m:
-                self._st.append((ts, int(m.group(1)), int(m.group(2))))
+                try:
+                    lat = int(m.group(2)) if m.group(2) is not None else None
+                except (TypeError, ValueError):
+                    lat = None
+                self._st.append((ts, int(m.group(1)), lat))
                 n += 1
         return n
 
@@ -510,7 +527,12 @@ class ShareTracker(object):
             if t <= 0:
                 continue
             if not (_SHARE_ACC_RE.search(ln)
-                    or _SHARE_STALE_RE.search(ln)):
+                    or _SHARE_STALE_RE.search(ln)
+                    # 回补必须认 SRB 格式: 否则 SRB 机器重启收集端后回补为 0,
+                    # 份额/延迟列要等跑满 24h 才有数 (与"重启后立即有近24h数据"相反)
+                    or _SHARE_ACC_SRB_RE.search(ln)
+                    or _SHARE_STALE_SRB_RE.search(ln)
+                    or _SHARE_STALE_SRB2_RE.search(ln)):
                 continue
             evs.append((t, ln))
             tmax = t if tmax is None else max(tmax, t)

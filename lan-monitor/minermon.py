@@ -229,7 +229,11 @@ SHARE_REJECT_WARN_PCT = 5.0
 SHARE_REJECT_MIN_SAMPLE = 50
 # 矿工状态行: "Total  498.5 TH/s  1890 / 0  eff 100.0%  768W ..."
 #                                              ↑接受 ↑拒绝
-_SHARE_RE = re.compile(r"Total\s+[\d.]+\s+\S+\s+(\d+)\s*/\s*(\d+)")
+# 容错两种实际格式: "Total 298.84 MH/s 3 / 0" (标准), 以及算力暂缺时的
+# "Total —  414 / 0" (em-dash, 实测 414 条) —— 原来要求数字开头会整行漏掉,
+# 份额拒绝率告警对这些机器永久失效(漏报不误报)。
+_SHARE_RE = re.compile(
+    r"Total\s*(?::\s*)?(?:[\d.]+\s*\S*|—|-)\s+(\d+)\s*/\s*(\d+)")
 
 
 def share_stats(log_lines):
@@ -708,8 +712,11 @@ class MinerCore(object):
             m["pool_ident"] = ident
 
     # ---- 上报 ----
-    def handle_report(self, payload, client_ip):
-        """接收矿机上报 (实时日志 + 周期状态包)"""
+    def handle_report(self, payload, client_ip, dispatch=True):
+        """接收矿机上报 (实时日志 + 周期状态包)。
+
+        dispatch=False 时(拉取模式)绝不消费指令队列 —— 见下方指令下发块注释。
+        """
         if not isinstance(payload, dict):
             raise ValueError("上报须为 JSON 对象")
         name = str(payload.get("name") or "unknown")
@@ -726,7 +733,8 @@ class MinerCore(object):
         # MAC 不随 DHCP 变, 每条链路唯一 → 用它做键。老 agent 没有 mac 字段时
         # 自动退回 mid → ip, 完全向后兼容。
         _mac = str(payload.get("mac") or "").strip().lower()
-        _mid = str(payload.get("mid") or "").strip()
+        # mid 也要 lower —— _deliver_cmds 那边按小写查队列, 这里不转会算出两个不同 key
+        _mid = str(payload.get("mid") or "").strip().lower()
         key = _mac or _mid or ip or name
         if key not in self.miners and key != ip:
             # 这台机器以前是按 IP 记的 → 把旧行整体接过来, 保住日志/份额/告警历史
@@ -784,7 +792,9 @@ class MinerCore(object):
             #   ② 矿工时长比上次小 > 300 秒 —— 真正的重启会让计时从 0 开始,
             #      跨度量级是"几千秒", 而读数跳变通常只有几秒~几十秒。
             _sys_prev = m.get("sys_uptime_s")
-            _sys_ok = (not isinstance(_mu, (int, float))
+            # 变量必须是 _su(sys_uptime_s) —— 之前误写成 _mu(矿工时长), 该子句恒为
+            # False 成死代码, 且 _su 为字符串时 `_su >= _sys_prev - 5` 直接 TypeError
+            _sys_ok = (not isinstance(_su, (int, float))
                        or not isinstance(_sys_prev, (int, float))
                        or _su is None
                        or _su >= _sys_prev - 5)      # 系统没重启
@@ -956,7 +966,11 @@ class MinerCore(object):
         #   ② 指令不立刻 pop, 而是标记 _sent 并保留, 等下一条状态包再发一次,
         #      收到第 2 条状态包才真正删除 —— 防"状态包发出但响应丢了"。
         is_state = isinstance(payload.get("gpus"), list)
-        if not is_state:
+        # dispatch=False(拉取模式): 之前 fetch 走这条路径会把 pending 消费掉塞进
+        # 返回值, 而 fetch 把返回值丢弃 → reboot/shutdown 永远发不出去(用户以为
+        # 机器会关机就去拔 AC, 实际指令丢了 → 硬断电损坏文件系统)。拉取模式的投递
+        # 统一交给 _deliver_cmds(POST /cmd, 成功才出队)。
+        if not is_state or not dispatch:
             return {"commands": []}
         pend = self.pending.get(key) or []
         out = []
@@ -1572,7 +1586,7 @@ class PullPoller(threading.Thread):
             return False
         self.stats["polls"] += 1
         try:
-            self.core.handle_report(payload, ip)
+            self.core.handle_report(payload, ip, dispatch=False)
             self.stats["ok"] += 1
             self._dbg("拉取入库成功 %s (%s)" % (ip, payload.get("name")))
         except Exception as e:                 # noqa: BLE001
@@ -1584,9 +1598,15 @@ class PullPoller(threading.Thread):
 
     def _deliver_cmds(self, ip, payload):
         """把队列里的指令通过 POST /cmd 直接发给机器。"""
+        # 主键必须与 handle_report 完全同口径: 否则 pending 按 A 键入队、这里按
+        # B 键查找 → 指令永远投不出去、队列也永不清理。ip 回退也要做 127.x/0.0.0.0
+        # 的改写(正是 /etc/hosts 报 127.0.0.1 的事故场景)。
+        _pip = str(payload.get("ip") or "").strip()
+        if not _pip or _pip.startswith("127.") or _pip == "0.0.0.0":
+            _pip = ip
         key = (str(payload.get("mac") or "").strip().lower()
                or str(payload.get("mid") or "").strip().lower()
-               or str(payload.get("ip") or ip))
+               or _pip)
         pend = self.core.pending.get(key) or []
         if not pend:
             return
@@ -2952,16 +2972,36 @@ class App(tk.Tk):
                 self.alert_lbl.pack_forget()
 
     def _tick(self):
+        # 整体防护: 任何单次刷新异常都不能让刷新循环停摆 ——
+        # 原来异常发生在结尾 after() 之前, _tick 就不再重调度, 界面永久不更新
+        # (HTTP 入库还在跑, 表面"活着"但数据不刷新)。
+        try:
+            self._tick_body()
+        except Exception as e:                       # noqa: BLE001
+            try:
+                self.log("界面刷新异常(已忽略, 下轮继续): %r" % (e,))
+            except Exception:                        # noqa: BLE001
+                pass
+        finally:
+            self.after(500, self._tick)
+
+    def _tick_body(self):
         rows = self.core.rows()
         self._check_alert(rows)
         
         # 自动重启僵死矿工
         if self.auto_restart_var.get():
-            for key, m in self.core.miners.items():
-                if m.pop("_should_auto_restart", False):
-                    name = m.get("display") or m.get("name", key)
-                    self.log("检测到僵死，自动重启矿工: %s" % name)
-                    self.core.queue_reboot(key, delay=0)  # 立即重启
+            # 必须快照迭代: 上报线程/拉取线程随时在 setdefault/pop 这个 dict,
+            # 裸 .items() 会抛 "dictionary changed size during iteration" →
+            # 异常发生在结尾 after() 之前 → _tick 不再重调度 → 界面刷新永久停摆
+            try:
+                for key, m in list(self.core.miners.items()):
+                    if m.pop("_should_auto_restart", False):
+                        name = m.get("display") or m.get("name", key)
+                        self.log("检测到僵死，自动重启矿工: %s" % name)
+                        self.core.queue_reboot(key, delay=0)  # 立即重启
+            except Exception as e:                   # noqa: BLE001
+                self.log("自动重启检查异常(不影响刷新): %r" % (e,))
         online = sum(1 for r in rows if r["online"])
         # Apple 统计卡: 值=纯数字, 注脚=辅助信息 (原顶栏长句拆成 标题/大数字/注脚)
         self.count_var.set("%d 台" % len(rows))
@@ -3188,7 +3228,7 @@ class App(tk.Tk):
             self.tree.selection_set(sel_key)
         if sel_key:
             self._refresh_log(sel_key)
-        self.after(500, self._tick)   # 0.5s 刷新 (配合实时上报, 日志更跟手)
+        # (重调度已上移到 _tick 的 finally, 这里不再重复)
 
     def _bill_snapshot(self):
         """电费快照(60s 缓存)。插排数据本身 1-2 分钟才跳一次, 不必每 0.5s 重读。"""
