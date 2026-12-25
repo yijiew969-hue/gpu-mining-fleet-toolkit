@@ -1,8 +1,15 @@
-# Linux 镜像定制工坊 (imgtool)
+# GPU 矿机集群运维工具箱 (gpu-mining-fleet-toolkit)
 
-Windows 上的 Linux 整盘镜像 (`.img`) 定制工具：**烧录前**预置管理员账户密码、开启 SSH、
-查看/注入网卡驱动、设置固定 IP。无需管理员权限、无需安装 WSL、无需 Python——
-**双击 `Linux镜像定制工坊.exe` 即用**（Python 运行时与所需工具已全部内嵌）。
+矿机从**装机**到**日常运维**的全套工具，三个模块：
+
+| 模块 | 干什么 | 入口 |
+|---|---|---|
+| **镜像定制工坊 (imgtool)** | Linux 整盘镜像 (`.img`) **烧录前**预置管理员账户密码、开启 SSH、查看/注入网卡驱动、设置固定 IP，并一键塞入矿工 + 看门狗 + 监控代理 | `Linux镜像定制工坊.exe` |
+| **矿机监控面板** | 算力/份额/温度/功耗/风扇实时监控；远程超频、改名、重启、掉卡诊断、用电统计 | `lan-monitor-rust/`（Rust 版，**现生产**）、`lan-monitor/`（Python 源码基线） |
+| **看门狗与运维** | 掉卡自动降频惩罚、矿队体检、镜像内部机制与历史事故全书 | `watchdog/`、`docs/` |
+
+**镜像定制在 Windows 上即用**：无需管理员权限、无需安装 WSL、无需 Python——
+**双击 `Linux镜像定制工坊.exe` 即可**（Python 运行时与所需工具已全部内嵌）。
 
 ## 仓库导览（接手请先读这个）
 
@@ -114,8 +121,11 @@ python -m imgtool batch <源镜像> --subnet 192.168.2.x --start 10 --count 5 \
 
 ## 目录结构
 
+> **命名对照**：GitHub 仓库名 = `gpu-mining-fleet-toolkit`；本机工具夹目录名随意（历史上叫
+> `linux-image-toolkit\`，含硬编码路径故未改名）。文中绝对路径以你本机实际目录为准。
+
 ```
-linux-image-toolkit/
+gpu-mining-fleet-toolkit/
 ├── Linux镜像定制工坊.exe   # 双击即用 (自包含: Python + e2fsprogs)
 ├── lan-monitor/            # 局域网监控 (Windows 收集端, 独立于定制工具)
 │   ├── 局域网矿机监控.exe   #   收集/看板/远程超频/日志收存
