@@ -1001,11 +1001,115 @@ def apply_oc(cmd):
         dbg("矿工重启失败 (参数已持久化, 下次开机生效)")
 
 
+def _sm_clock(idx):
+    """当前 SM 实跑频率 (MHz), 取不到返回 None."""
+    try:
+        out = run(["nvidia-smi", "--query-gpu=clocks.sm",
+                   "--format=csv,noheader,nounits", "-i", str(idx)], timeout=8)
+        return int(str(out).strip().splitlines()[0].strip())
+    except Exception:                                # noqa: BLE001
+        return None
+
+
+def _core_offset(idx):
+    """矿工当前生效的核心偏移 (从运行中矿工 cmdline 的 --gpu-core 列表取第 idx 项)。"""
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open("/proc/%s/cmdline" % pid, "rb") as f:
+                raw = f.read().decode("utf-8", "replace")
+        except OSError:
+            continue
+        if "--gpu-core" not in raw:
+            continue
+        args = [a for a in raw.split("\x00") if a]
+        for i, a in enumerate(args):
+            if a == "--gpu-core" and i + 1 < len(args):
+                parts = [p.strip() for p in args[i + 1].split(",")]
+                if idx < len(parts) and parts[idx]:
+                    try:
+                        return int(parts[idx])
+                    except ValueError:
+                        return None
+                return None
+    return None
+
+
+BASE_FILE = "/run/imgtool-oc-base.json"
+
+
+def _gpu_uuid(idx):
+    out = run(["nvidia-smi", "--query-gpu=uuid", "--format=csv,noheader", "-i", str(idx)])
+    return out.strip().splitlines()[0].strip() if out else ""
+
+
+def _gpu_cap(idx):
+    """矿工当前生效的核心上限 (--gpu-lcore 列表第 idx 项), 无则 None。"""
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open("/proc/%s/cmdline" % pid, "rb") as f:
+                raw = f.read().decode("utf-8", "replace")
+        except OSError:
+            continue
+        if "--gpu-lcore" not in raw:
+            continue
+        args = [a for a in raw.split("\x00") if a]
+        for i, a in enumerate(args):
+            if a == "--gpu-lcore" and i + 1 < len(args):
+                parts = [p.strip() for p in args[i + 1].split(",")]
+                if idx < len(parts) and parts[idx]:
+                    try:
+                        return int(parts[idx])
+                    except ValueError:
+                        return None
+                return None
+    return None
+
+
+def _base_clock(idx):
+    """GPU 的 boost 基准 = 偏移的零点 (lock = base + 偏移)。
+
+    **必须持久化缓存**: 若每次拿「当前频率 − 矿工偏移」现算, 热改后当前频率已经是
+    被锁过的值, 再算就会叠加上涨 (实测: 同一个「偏移400→425」连点两次, 时钟
+    2842→2867→2882)。首次算出后落盘, 之后一直用同一基准 → 重复点结果不变。
+    """
+    d = {}
+    try:
+        with open(BASE_FILE) as f:
+            d = json.load(f)
+    except Exception:                                # noqa: BLE001
+        pass
+    u = _gpu_uuid(idx) or ("idx%d" % idx)
+    if u in d:
+        return d[u]
+    cur = _sm_clock(idx)
+    old = _core_offset(idx)
+    if cur and old is not None:
+        b = cur - old
+        if 800 <= b <= 4000:
+            d[u] = b
+            try:
+                with open(BASE_FILE, "w") as f:
+                    json.dump(d, f)
+            except Exception:                        # noqa: BLE001
+                pass
+            return b
+    return None
+
+
 def apply_oc_live(cmd):
     """热改单卡超频 (不重启矿工): nvidia-smi 定频/显存/功耗, 逐卡执行.
 
     cmd: {"type":"oc_live","items":[{"i":0,"cap":2700,"mem":810,"power":<IP>}]}
-    nvidia-smi 没有偏移接口: core 按定频处理; 偏移(offset)字段热改不支持, 跳过并记日志.
+
+    nvidia-smi **没有偏移接口** (只有 -lgc/-lmc/-pl 三个绝对值命令, 驱动 610 亦然):
+    core(偏移) 必须折算成定频下发: `lock = boost基准 + 新偏移`, 再与**生效上限**取小
+    (上限 = 命令给的 cap, 没给就取矿工 cmdline 的 --gpu-lcore, 保证永不越上限)。
+    绝不能拿偏移值直接当定频 (旧 bug: 偏移400 → `nvidia-smi -lgc 400`, 把卡锁死在
+    400MHz, 实测 5070Ti 从 2842MHz 掉到 427MHz)。
     """
     ok = 0
     for it in (cmd.get("items") or []):
@@ -1013,20 +1117,38 @@ def apply_oc_live(cmd):
             idx = int(it.get("i"))
         except (TypeError, ValueError):
             continue
-        if "core" in it and "cap" not in it:
-            dbg("GPU%d core=偏移, nvidia-smi 热改不支持偏移, 跳过" % idx)
-        cap = it.get("cap") or it.get("core")
-        if cap:
-            if run_ok(["nvidia-smi", "-i", str(idx), "-lgc", str(cap)]):
+        cap = it.get("cap")
+        core = it.get("core")
+        mem = it.get("mem")
+        power = it.get("power")
+        lock = None
+        if core is not None:
+            base = _base_clock(idx)
+            if base:
+                lock = base + int(core)
+            else:
+                dbg("GPU%d 偏移热改取不到基准, 该卡跳过" % idx)
+        # 上限: 命令给了就用新的; 只改偏移时也要拿配置里的上限来钳, 保证永不越限
+        eff_cap = int(cap) if cap is not None else (_gpu_cap(idx) if core is not None else None)
+        if eff_cap is not None:
+            lock = eff_cap if lock is None else min(lock, eff_cap)
+        if core is not None and lock is not None:
+            dbg("GPU%d 偏移%d → 定频%d%s" % (
+                idx, core, lock,
+                "" if eff_cap is None else " (上限%d钳制)" % eff_cap))
+        if lock is not None:
+            if lock <= 0:
+                dbg("GPU%d 折算出非法定频 %r, 跳过" % (idx, lock))
+            elif run_ok(["nvidia-smi", "-i", str(idx), "-lgc", str(lock)]):
                 ok += 1
             else:
-                dbg("GPU%d -lgc %s 失败" % (idx, cap))
-        if it.get("mem"):
-            if not run_ok(["nvidia-smi", "-i", str(idx), "-lmc", str(it["mem"])]):
-                dbg("GPU%d -lmc %s 失败" % (idx, it["mem"]))
-        if it.get("power"):
-            if not run_ok(["nvidia-smi", "-i", str(idx), "-pl", str(it["power"])]):
-                dbg("GPU%d -pl %s 失败" % (idx, it["power"]))
+                dbg("GPU%d -lgc %s 失败" % (idx, lock))
+        if mem is not None:
+            if not run_ok(["nvidia-smi", "-i", str(idx), "-lmc", str(mem)]):
+                dbg("GPU%d -lmc %s 失败" % (idx, mem))
+        if power is not None:
+            if not run_ok(["nvidia-smi", "-i", str(idx), "-pl", str(power)]):
+                dbg("GPU%d -pl %s 失败" % (idx, power))
     dbg("热改超频完成 (%d 项)" % ok)
 
 
@@ -1125,9 +1247,8 @@ def read_oc():
            "cap": "", "gpu_cap": "", "source": ""}
     out.update(_read_penalty())   # 掉卡降频惩罚: 与 OC 来源无关, 三条路径都带上
 
-    # 标志名 → 字段 + 模式
+    # 标志名 → 字段 + 模式 (--gpu-core/--gpu-lcore 双义, 单独消歧)
     FLAGS = {
-        "--gpu-core": ("core", "offset"), "--gpu-lcore": ("core", "fixed"),
         "--gpu-mem": ("mem", "offset"), "--gpu-lmem": ("mem", "lock"),
         "--gpu-power": ("power", "limit"),
     }
@@ -1146,14 +1267,31 @@ def read_oc():
                     and "--gpu-lcore" not in raw and "--gpu-mem" not in raw:
                 continue
             args = [a for a in raw.split("\x00") if a]
+            core_v = lcore_v = None
             for i, a in enumerate(args):
                 if i + 1 >= len(args):
                     break
-                spec = FLAGS.get(a)
-                if spec:
-                    field, mode = spec
-                    out[field] = args[i + 1]
-                    out[field + "_mode"] = mode
+                if a == "--gpu-core":
+                    core_v = args[i + 1]
+                elif a == "--gpu-lcore":
+                    lcore_v = args[i + 1]
+                else:
+                    spec = FLAGS.get(a)
+                    if spec:
+                        field, mode = spec
+                        out[field] = args[i + 1]
+                        out[field + "_mode"] = mode
+            # --gpu-lcore 双义 (start.sh 展开规则):
+            #   CORE_MODE=offset + CAP → 同时发 --gpu-core <偏移> 和 --gpu-lcore <上限>
+            #   CORE_MODE=fixed        → 只发 --gpu-lcore <定频>, 不发 cap
+            # 旧逻辑两个都写 core 字段互相覆盖 → 偏移被上限顶掉, 监控里偏移列显示成上限值
+            # (2026-12-25 实测 <矿机6>: 设偏移400+上限2850 → 回读成 core=2850/fixed, 400 丢失)。
+            # --gpu-lcore 恒为「上限/锁定频率」→ 只写 cap, 永不写 core(偏移字段)。
+            # 之前 elif 把它写进 core, 等于把核心实际值当成偏移显示。
+            if core_v is not None:
+                out["core"], out["core_mode"] = core_v, "offset"
+            if lcore_v is not None:
+                out["cap"] = lcore_v
             out["source"] = "运行中矿工"
             return out
     except OSError:
@@ -1192,6 +1330,11 @@ def read_oc():
             out["gpu_core"] = got.get("GPU_CORE", "")
             out["gpu_mem"] = got.get("GPU_MEM", "")
             out["gpu_power"] = got.get("GPU_POWER", "")
+            # CAP/GPU_CAP 之前从没回读过 → 监控「上限」列恒空。
+            # start.sh 在 CORE_MODE=fixed 时忽略 CAP, 那种情况下不显示。
+            if out["core_mode"] != "fixed":
+                out["cap"] = got.get("CAP", "")
+                out["gpu_cap"] = got.get("GPU_CAP", "")
         out["source"] = src_name
         return out
     return out

@@ -793,6 +793,10 @@ class MinerCore(object):
                 rl = m.setdefault("_restarts", [])
                 rl.append(time.time())
                 del rl[:-40]                      # 只留最近 40 次
+                # 矿工重启 → 丢弃矿池身份缓存 (钱包/矿池可能已随 start.sh 改;
+                # 旧缓存只在 worker 名消失时才重解析, 钱包变了 worker 没变
+                # → 永远不刷新)。置 None 后 _ensure_pool_ident 从日志尾部重解析。
+                m["pool_ident"] = None
             m["miner_uptime_s"] = _mu
         if isinstance(_su, (int, float)):
             prevb = m.get("sys_uptime_s")

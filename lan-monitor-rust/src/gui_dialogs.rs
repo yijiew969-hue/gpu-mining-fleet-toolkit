@@ -216,10 +216,18 @@ pub fn open_health(app: &mut MonitorApp) {
     let power_oc = if power_oc.is_empty() { "-".into() } else { power_oc };
     let source = jstr(&oc, "source");
     let source = if source.is_empty() { "-".into() } else { source };
+    // 上限(cap) 单独显示: 定频模式下 core 本身就是天花板, 不重复显示
+    let cap_oc = jstr(&oc, "cap");
+    let cap_s = if cap_oc.is_empty() || _cm == "fixed" {
+        String::new()
+    } else {
+        format!(" 上限{}", cap_oc)
+    };
     put(format!(
-        "   当前超频: 核{}{} 显{}{} 功{}  [{source}]",
+        "   当前超频: 核{}{}{} 显{}{} 功{}  [{source}]",
         core_s,
         if _cm == "fixed" { "(定频)" } else { "(偏移)" },
+        cap_s,
         mem_oc,
         if _mm == "lock" { "(锁频)" } else { "" },
         power_oc,
@@ -661,11 +669,24 @@ pub fn open_gpu_oc(app: &mut MonitorApp) {
         }
         String::new()
     };
+    // 定频(core_mode=fixed)时 core/gpu_core 是锁定频率(天花板), 不是偏移 →
+    // 归到「上限」列,「偏移」列留空。否则 2850 这种定频值会被填进偏移列,
+    // 用户一点应用就当成 +2850MHz 偏移下发 (会把卡打飞)。
+    let core_mode = {
+        let s = jstr(&oc, "core_mode");
+        if s.is_empty() { "offset".to_string() } else { s.to_lowercase() }
+    };
+    let core_fixed = core_mode == "fixed";
     let mut rows: Vec<[String; 4]> = Vec::new();
     let mut orig: Vec<[String; 4]> = Vec::new();
     for i in 0..n {
         // 列序 = Python heads: 偏移(core) 上限(gcap) 显存(gm) 功耗(gp)
-        let row = [cur(&gc, &core_l, i), cur(&gcap, &cap_l, i), cur(&gm, &mem_l, i), cur(&gp, &power_l, i)];
+        let (off, capv) = if core_fixed {
+            (String::new(), cur(&gc, &core_l, i))
+        } else {
+            (cur(&gc, &core_l, i), cur(&gcap, &cap_l, i))
+        };
+        let row = [off, capv, cur(&gm, &mem_l, i), cur(&gp, &power_l, i)];
         orig.push(row.clone());
         rows.push(row);
     }
@@ -675,13 +696,22 @@ pub fn open_gpu_oc(app: &mut MonitorApp) {
         let s = jstr(&oc, k);
         if s.is_empty() { dft.to_string() } else { s }
     };
-    app.gpuoc_global = format!(
-        "当前全局: 偏移{} 上限{} 显{} 功{}",
-        g("core", "-"),
-        g("cap", "不限"),
-        g("mem", "-"),
-        g("power", "-"),
-    );
+    app.gpuoc_global = if core_fixed {
+        format!(
+            "【定频模式】core 是锁定频率, 已填到「上限」列,「偏移」列留空。\n当前全局: 定频{} 显{} 功{}",
+            g("core", "-"),
+            g("mem", "-"),
+            g("power", "-"),
+        )
+    } else {
+        format!(
+            "当前全局: 偏移{} 上限{} 显{} 功{}",
+            g("core", "-"),
+            g("cap", "不限"),
+            g("mem", "-"),
+            g("power", "-"),
+        )
+    };
     app.gpuoc_title = format!("单卡超频 — {name}");
     app.dlg_gpu_oc_open = true;
 }

@@ -508,6 +508,11 @@ impl MinerCore {
                     if n > 40 {
                         m.restarts.drain(..n - 40);
                     }
+                    // 矿工重启 → 丢弃矿池身份缓存: start.sh 里的钱包/矿池可能
+                    // 已改, 而旧缓存只在 worker 名消失时才重解析 (钱包变了
+                    // worker 没变 → 永远不刷新)。置 None 后 ensure_pool_ident
+                    // 会从日志尾部重新解析 (新身份行就在最近一次启动处)。
+                    m.pool_ident = None;
                 }
             }
             m.miner_uptime_s = Some(mu);
