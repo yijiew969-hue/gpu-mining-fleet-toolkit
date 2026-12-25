@@ -19,6 +19,9 @@ SERVER_FILE = os.environ.get("IMGTOOL_AGENT_SERVER_FILE",
                              "/opt/imgtool-agent/server")
 SERVER_ENV = os.environ.get("IMGTOOL_AGENT_SERVER", "")
 LOG_FILE = os.environ.get("IMGTOOL_MINER_LOG", "/tmp/imgtool-miner.log")
+# 上报给收集端的代理版本号: 面板据此识别矿机跑的是哪版 agent (版本漂移排查用)。
+# **改 agent.py 行为时必须同步改这里** —— 否则面板看不出差异。
+AGENT_VERSION = "2026.12.26-1"
 
 # 一并上报的其它日志 (驱动安装 / 启动)。用 ":" 分隔, 可用环境变量覆盖。
 # 驱动安装脚本的多卡校验告警 (PCI 卡数 vs 驱动认出卡数) 就在 gpu-install.log,
@@ -910,7 +913,7 @@ def stream_loop(shipper, url, tick=0.2, stat_every=5.0, stop_event=None):
         alerts = kern.poll()
         if alerts:
             payload = {"name": display_name(), "ip": local_ip(),
-                       "agent": "imgtool1", "heartbeat": False,
+                       "agent": "imgtool1", "agent_ver": AGENT_VERSION, "heartbeat": False,
                        "alerts": alerts, "snapshot": snap.data()}
             fatal = any(a.get("level") == "fatal" for a in alerts)
             if fatal and instant_alert_enabled():
@@ -951,7 +954,7 @@ def stream_loop(shipper, url, tick=0.2, stat_every=5.0, stop_event=None):
             last_stat = now
         else:
             payload = {"name": display_name(), "ip": local_ip(),
-                       "agent": "imgtool1", "log": chunk,
+                       "agent": "imgtool1", "agent_ver": AGENT_VERSION, "log": chunk,
                        "miner_uptime_s": miner_uptime_s(),
                        "sys_uptime_s": sys_uptime_s(),
                        "heartbeat": False}
@@ -1438,7 +1441,7 @@ def build_payload(shipper, log_chunk=None):
         "name": display_name(),                 # A) 界面显示名 (改名后即时生效)
         "hostname": socket.gethostname(),       # 真实主机名 (备查)
         "ip": local_ip(),
-        "agent": "imgtool1",
+        "agent": "imgtool1", "agent_ver": AGENT_VERSION,
         # 运行时长: 收集端靠"变小"来判断发生了一次重启
         # (矿工被看门狗周期性重启时, 算力秒级恢复, 光看遥测永远正常)
         "miner_uptime_s": miner_uptime_s(),

@@ -665,6 +665,8 @@ pub struct MonitorApp {
     // ---- 告警横幅 ----
     alert_text: String,
     alert_sig: Option<Vec<String>>,
+    /// 上次告过的「agent 版本漂移」签名 (去重, 否则每 0.5s 重复告)
+    agent_ver_sig: Option<String>,
     // ---- 电费 ----
     bill_text: String,
     pub bill_ts: f64,
@@ -787,6 +789,7 @@ impl MonitorApp {
             share_color: pal.label,
             alert_text: String::new(),
             alert_sig: None,
+            agent_ver_sig: None,
             bill_text: String::new(),
             bill_ts: 0.0,
             rng_from: month_first(yday).to_string(),
@@ -864,6 +867,31 @@ impl MonitorApp {
 
     // ---- 告警横幅 (对应 _check_alert) ----
     fn check_alert(&mut self, rows: &[Value]) {
+        // ---- agent 版本漂移 (2026-12-26: 曾发现 3 台跑 3 个不同 agent 版本而无人察觉) ----
+        {
+            use std::collections::BTreeSet;
+            let vers: BTreeSet<String> = rows
+                .iter()
+                .filter(|r| r.get("online").and_then(|v| v.as_bool()).unwrap_or(false))
+                .filter_map(|r| {
+                    let v = vstr(r, "agent_ver");
+                    if v.is_empty() {
+                        None
+                    } else {
+                        Some(v)
+                    }
+                })
+                .collect();
+            let sig2 = vers.iter().cloned().collect::<Vec<_>>().join("|");
+            if vers.len() > 1 && self.agent_ver_sig.as_ref() != Some(&sig2) {
+                self.agent_ver_sig = Some(sig2.clone());
+                self.log(&format!(
+                    "⚠ 矿机代理版本不一致({} 种): {} —— 建议统一后再排查别的问题",
+                    vers.len(),
+                    vers.into_iter().collect::<Vec<_>>().join(" / ")
+                ));
+            }
+        }
         let bad: Vec<&Value> = rows
             .iter()
             .filter(|r| {

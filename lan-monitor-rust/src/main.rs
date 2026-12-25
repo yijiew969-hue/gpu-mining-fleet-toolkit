@@ -149,6 +149,56 @@ fn selftest() -> i32 {
             return Err("fmt_hs_for raw fallback".into());
         }
         *util::hs_prefs().write().unwrap() = saved;
+
+        // ---- 份额正则回归 (真实日志格式穷举; 2026-12-26 审计发现 3 种格式全漏后固化) ----
+        {
+            use shares::ShareTracker;
+            let acc_cases = [
+                (
+                    "2026-10-27 12:53:44 accepted   GPU 1  lat 150ms",
+                    "peakminer 标准",
+                ),
+                ("19:47:01.186 share accepted: GPU0 246ms", "冒号写法(实机 1024 条)"),
+                (
+                    "[2026-11-15 10:05:52] GPU0[t0] share accepted [  229ms] [pearlhash][0]",
+                    "SRB accepted",
+                ),
+            ];
+            for (ln, desc) in acc_cases {
+                let mut tr = ShareTracker::new();
+                tr.feed_line(ln);
+                let s = tr.stats(None);
+                if s.acc_24h != 1 {
+                    return Err(format!("accepted 漏认({desc}): acc_24h={} 行={}", s.acc_24h, ln));
+                }
+            }
+            let stale_cases = [
+                (
+                    "2026-10-27 11:34:32 stale      GPU 7  lat 22134ms",
+                    "peakminer stale",
+                ),
+                (
+                    "GPU3[t1] share rejected [stale share] [pearlhash][7]",
+                    "SRB rejected-stale(实测 166 条)",
+                ),
+                ("GPU2[t1] share stale [  812ms] [pearlhash][1]", "SRB stale"),
+            ];
+            for (ln, desc) in stale_cases {
+                let mut tr = ShareTracker::new();
+                tr.feed_line(ln);
+                let s = tr.stats(None);
+                if s.stale_24h != 1 {
+                    return Err(format!("stale 漏认({desc}): stale_24h={} 行={}", s.stale_24h, ln));
+                }
+            }
+            // 反例: 普通 rejected 不能算成份额事件
+            let mut tr = ShareTracker::new();
+            tr.feed_line("GPU1[t0] share rejected [low difficulty] [pearlhash][2]");
+            let s = tr.stats(None);
+            if s.stale_24h != 0 || s.acc_24h != 0 {
+                return Err("普通 rejected 被误算成份额事件".into());
+            }
+        }
         Ok(())
     })();
     let _ = std::fs::remove_dir_all(&d);

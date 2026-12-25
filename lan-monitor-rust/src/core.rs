@@ -127,6 +127,8 @@ pub struct MinerState {
     pub power_limits: Vec<Value>,
     pub driver: Value,
     pub miner_version: Value,
+    /// 上报里带的 agent 版本号 (面板据此识别版本漂移)
+    pub agent_ver: String,
     pub snapshot: Vec<Value>,
     pub alerts: Vec<AlertRec>,
     pub alert_seen: HashSet<(String, String)>,
@@ -173,6 +175,7 @@ impl MinerState {
             power_limits: Vec::new(),
             driver: json!({}),
             miner_version: json!({}),
+            agent_ver: String::new(),
             snapshot: Vec::new(),
             alerts: Vec::new(),
             alert_seen: HashSet::new(),
@@ -591,6 +594,9 @@ impl MinerCore {
             }
             if let Some(mv) = payload.get("miner_version").filter(|v| v.is_object()) {
                 m.miner_version = mv.clone();
+            }
+            if let Some(v) = payload.get("agent_ver").and_then(|v| v.as_str()) {
+                m.agent_ver = v.to_string();
             }
         }
 
@@ -1168,6 +1174,7 @@ impl MinerCore {
                 "sys_uptime_s": m.sys_uptime_s,
                 "driver": m.driver,
                 "miner_version": m.miner_version,
+                "agent_ver": m.agent_ver,
                 "restarts": m.restarts.len(),
                 "reboots": m.reboots.len(),
                 "health": serde_json::to_value(&health).unwrap_or(Value::Null),
@@ -1340,6 +1347,7 @@ impl MinerCore {
             "power_limits": m.power_limits,
             "driver": m.driver,
             "miner_version": m.miner_version,
+                "agent_ver": m.agent_ver,
             "links": m.links,
             "snapshot": m.snapshot,
             "alerts": m.alerts.iter().map(|a| a.to_value()).collect::<Vec<_>>(),

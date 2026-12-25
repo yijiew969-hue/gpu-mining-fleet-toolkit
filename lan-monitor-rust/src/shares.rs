@@ -17,7 +17,12 @@ pub const LAT_SLOW: f64 = 1500.0;
 
 fn re_acc() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| Regex::new(r"(?i)accepted\s+GPU\s+(\d+)(?:\s+lat\s+(\d+)ms)?").unwrap())
+    // 兼容三种实际在用的 accepted 写法 (实机日志验证过):
+    //   "accepted   GPU 1  lat 150ms ..."   peakminer 标准
+    //   "share accepted: GPU0 246ms"        <矿机10>/DESKTOP 实机 1024 条
+    R.get_or_init(|| {
+        Regex::new(r"(?i)accepted\s*:?\s*GPU\s*(\d+)(?:\s+(?:lat\s+)?(\d+)ms)?").unwrap()
+    })
 }
 fn re_stale() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
@@ -34,6 +39,18 @@ fn re_stale_srb() -> &'static Regex {
     R.get_or_init(|| {
         Regex::new(r"(?i)GPU(\d+)\[t\d+\]\s+share\s+(?:stale|dead|expired)\s*\[\s*(\d+)ms\s*\]")
             .unwrap()
+    })
+}
+/// SRB 的过时份额另一种写法 (实测 166 条, 无延迟):
+///   "GPU3[t1] share rejected [stale share] [pearlhash][7]"
+/// 只认 `stale share`, 别把 `share rejected [low difficulty]` 算成 stale。
+fn re_stale_srb2() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| {
+        Regex::new(
+            r"(?i)GPU(\d+)\[t\d+\]\s+share\s+rejected\s*\[\s*stale share\s*\](?:\s+lat\s+(\d+)ms)?",
+        )
+        .unwrap()
     })
 }
 fn re_ts() -> &'static Regex {
@@ -136,6 +153,12 @@ impl ShareTracker {
             let lat: i64 = c[2].parse().unwrap_or(0);
             self.st.push_back(Ev { ts, gpu, lat: Some(lat) });
             n += 1;
+        } else if let Some(c) = re_stale_srb2().captures(line) {
+            // rejected [stale share] 无延迟, 延迟组是可选的 —— 不能用 c[2] (会 panic)
+            let gpu: i64 = c[1].parse().unwrap_or(0);
+            let lat = c.get(2).and_then(|m| m.as_str().parse::<i64>().ok());
+            self.st.push_back(Ev { ts, gpu, lat });
+            n += 1;
         }
         n
     }
@@ -171,8 +194,14 @@ impl ShareTracker {
             if t <= 0.0 {
                 continue;
             }
-            // 与 Python 版一致: 回补过滤只看 peakminer 两种正则
-            if !(re_acc().is_match(ln) || re_stale().is_match(ln)) {
+            // 回补过滤必须认全部 5 种正则: 只认 peakminer 两种会让 SRB 机器
+            // 重启收集端后回补为 0, 份额/延迟列要等跑满 24h 才有数
+            if !(re_acc().is_match(ln)
+                || re_stale().is_match(ln)
+                || re_acc_srb().is_match(ln)
+                || re_stale_srb().is_match(ln)
+                || re_stale_srb2().is_match(ln))
+            {
                 continue;
             }
             evs.push((t, ln.clone()));
