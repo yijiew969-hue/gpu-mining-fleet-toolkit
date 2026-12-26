@@ -29,22 +29,24 @@ SSH_USER = "<SSH用户>"
 REMOTE_PATH = "/opt/imgtool-agent/agent.py"
 SVC = "imgtool-agent"
 
-# 矿队清单 (机器名 = 收集端里的显示名, 便于对照)。新机器加在这里即可。
+# 矿队清单 (名字 = 收集端显示名, 便于对照)。新机器加在这里即可。
+# **第三项可选 = SSH 用户** (省略=用上面的 SSH_USER 默认值)。
+# <矿机9>(<矿机15> 镜像) 的 SSH 用户是 root 而非 <SSH用户> —— 写死一个会漏掉它。
 DEFAULT_RIGS = [
     ("big", "<IP>"),
     ("<矿机2>", "<IP>"),
     ("<矿机6>", "<IP>"),
-    # ("<矿机9>", "<IP>"),   # 该机 SSH key 不同, 需单独配置
+    ("<矿机9>", "<IP>", "root"),
     # ("<Win主机>", "<IP>"),
     # ("<AI服务器>", "<IP>"),
     # ("<矿机7>", "<IP>"),
 ]
 
 
-def ssh(ip, cmd, timeout=40):
+def ssh(ip, cmd, timeout=40, user=None):
     return subprocess.run(
         ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o",
-         "StrictHostKeyChecking=no", "-i", SSH_KEY, "%s@%s" % (SSH_USER, ip), cmd],
+         "StrictHostKeyChecking=no", "-i", SSH_KEY, "%s@%s" % (user or SSH_USER, ip), cmd],
         capture_output=True, text=True, timeout=timeout)
 
 
@@ -53,9 +55,9 @@ def md5_local():
         return hashlib.md5(f.read()).hexdigest()
 
 
-def deploy(name, ip, md5, backup_tag, check_only):
+def deploy(name, ip, md5, backup_tag, check_only, user=None):
     print("── %-12s %s" % (name, ip))
-    r = ssh(ip, "md5sum %s 2>/dev/null | cut -d' ' -f1" % REMOTE_PATH)
+    r = ssh(ip, "md5sum %s 2>/dev/null | cut -d' ' -f1" % REMOTE_PATH, user=user)
     remote_md5 = (r.stdout or "").strip()
     if r.returncode != 0:
         print("   ✗ SSH 不通 (%s)" % (r.stderr or "").strip()[:80])
@@ -69,7 +71,8 @@ def deploy(name, ip, md5, backup_tag, check_only):
         return False
 
     subprocess.run(["scp", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-i", SSH_KEY,
-                    AGENT_SRC, "%s@%s:/tmp/agent.py.new" % (SSH_USER, ip)], capture_output=True)
+                    AGENT_SRC, "%s@%s:/tmp/agent.py.new" % (user or SSH_USER, ip)],
+                   capture_output=True)
     script = (
         "sed -i 's/\\r$//' /tmp/agent.py.new; "
         "sudo cp %s /root/agent.py.bak-%s; "
@@ -80,7 +83,7 @@ def deploy(name, ip, md5, backup_tag, check_only):
         "systemctl is-active %s"
         % (REMOTE_PATH, backup_tag, REMOTE_PATH, REMOTE_PATH, REMOTE_PATH, SVC, SVC)
     )
-    r = ssh(ip, script, timeout=90)
+    r = ssh(ip, script, timeout=90, user=user)
     out = (r.stdout or "").strip().splitlines()
     ok_syntax = any("syntax OK" in ln for ln in out)
     ok_md5 = any(ln.strip() == md5 for ln in out)
@@ -104,11 +107,14 @@ def main():
     md5 = md5_local()
     print("本地 agent.py md5 = %s" % md5)
     targets = [(ip, ip) for ip in args.rigs] if args.rigs else DEFAULT_RIGS
+    # 三元组 (名, ip, 用户) / 二元组 (名, ip) 都收
+    targets = [(t[0], t[1], t[2] if len(t) > 2 else None) for t in targets]
     backup_tag = time.strftime("%Y%m%d-%H%M")
 
     good, bad = [], []
-    for name, ip in targets:
-        (good if deploy(name, ip, md5, backup_tag, args.check) else bad).append(name)
+    for name, ip, user in targets:
+        (good if deploy(name, ip, md5, backup_tag, args.check, user=user)
+         else bad).append(name)
         print()
     print("═══ 结果 ═══")
     print("  成功 %d: %s" % (len(good), ", ".join(good) or "-"))

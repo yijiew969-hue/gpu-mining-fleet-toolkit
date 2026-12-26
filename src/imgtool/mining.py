@@ -265,6 +265,10 @@ def _oc_block(oc_core: str, oc_mem: str, oc_power: str,
         "GPU_MEM=''",
         "GPU_POWER=''",
         "GPU_CAP=''",
+        "MODEL_CORE=''",
+        "MODEL_MEM=''",
+        "MODEL_CAP=''",
+        "MODEL_POWER=''",
         'OCC=${IMGTOOL_OC_CONF:-/etc/imgtool-oc.conf}',
         'if [ -f "$OCC" ]; then',
         '    _cfg() { sed -n "s/^$1=//p" "$OCC" 2>/dev/null | head -n 1; }',
@@ -279,6 +283,10 @@ def _oc_block(oc_core: str, oc_mem: str, oc_power: str,
         '    _v=$(_cfg GPU_POWER);   [ -n "$_v" ] && GPU_POWER=$_v',
         '    _v=$(_cfg CAP);         [ -n "$_v" ] && OC_CAP=$_v',
         '    _v=$(_cfg GPU_CAP);     [ -n "$_v" ] && GPU_CAP=$_v',
+        '    _v=$(_cfg MODEL_CORE);  [ -n "$_v" ] && MODEL_CORE=$_v',
+        '    _v=$(_cfg MODEL_MEM);   [ -n "$_v" ] && MODEL_MEM=$_v',
+        '    _v=$(_cfg MODEL_CAP);   [ -n "$_v" ] && MODEL_CAP=$_v',
+        '    _v=$(_cfg MODEL_POWER); [ -n "$_v" ] && MODEL_POWER=$_v',
         'fi',
         '# ---- 掉卡自动降频的惩罚值 ----',
         '# 看门狗判定"本来跑得好好的却突然掉卡"时写入这里, 每次 +50MHz。',
@@ -315,6 +323,44 @@ def _oc_block(oc_core: str, oc_mem: str, oc_power: str,
         '2>/dev/null | wc -l)',
         'case "$_oc_n" in ""|*[!0-9]*) _oc_n=1 ;; esac',
         '[ "$_oc_n" -ge 1 ] 2>/dev/null || _oc_n=1',
+        r'''# ---- 按型号超频 (MODEL_*): 逐卡按 GPU 名称匹配设定参数 ----
+# 为什么: GPU_CORE/GPU_CAP 位置列表在拔卡/挪卡后错位 —— <IP> 12-26 实例:
+#   3070m 占槽0 吃到 5070 Ti 的 400/2850 档 → NVRM TLB 超时挂死整机, nvidia-smi 全 D 状态。
+# 格式: MODEL_CORE="5070 Ti=400,3070 Laptop=100"
+#   - 名称子串匹配 (case "$name" in *"$pat"*), 先命中先生效; 未命中 = 全局基准值 (OC_CORE 等)
+#   - 值可写 off = 该卡不超频 (peakminer 空槽语义); 设了 MODEL_* 即覆盖位置式 GPU_* 列表
+#   - 不设 MODEL_* 时保持旧位置式行为 (其余矿机不受影响)
+_NAMES=$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | tr -d '\r')
+_model_pick() {
+    _mp_map="$1"; _mp_def="$2"; _mp_out=""
+    while IFS= read -r _mp_name; do
+        [ -z "$_mp_name" ] && continue
+        _mp_v="$_mp_def"
+        _mp_oldIFS="$IFS"; IFS=','
+        for _mp_pair in $_mp_map; do
+            case "$_mp_pair" in
+                *=*)
+                    _mp_pat="${_mp_pair%%=*}"
+                    _mp_cand="${_mp_pair#*=}"
+                    case "$_mp_name" in
+                        *"${_mp_pat}"*) _mp_v="$_mp_cand"; break ;;
+                    esac
+                    ;;
+            esac
+        done
+        IFS="$_mp_oldIFS"
+        if [ -z "$_mp_out" ]; then _mp_out="$_mp_v"; else _mp_out="$_mp_out,$_mp_v"; fi
+    done <<_MPNAMES
+$_NAMES
+_MPNAMES
+    printf "%s" "$_mp_out"
+}
+[ -n "$MODEL_CORE" ]  && GPU_CORE=$(_model_pick "$MODEL_CORE"  "$OC_CORE")
+[ -n "$MODEL_MEM" ]   && GPU_MEM=$(_model_pick  "$MODEL_MEM"   "$OC_MEM")
+[ -n "$MODEL_CAP" ]   && GPU_CAP=$(_model_pick  "$MODEL_CAP"   "$OC_CAP")
+[ -n "$MODEL_POWER" ] && GPU_POWER=$(_model_pick "$MODEL_POWER" "$OC_POWER")
+''',
+
         '# 把基准值 + 单卡覆盖 + 掉卡惩罚 合成每卡列表',
         '#   $1=基准值(全局)  $2=单卡覆盖(可空)  $3=卡数  $4=惩罚全局  $5=惩罚单卡列表(可空)',
         '_oc_expand() {',

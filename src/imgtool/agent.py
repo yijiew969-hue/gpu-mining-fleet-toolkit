@@ -21,7 +21,7 @@ SERVER_ENV = os.environ.get("IMGTOOL_AGENT_SERVER", "")
 LOG_FILE = os.environ.get("IMGTOOL_MINER_LOG", "/tmp/imgtool-miner.log")
 # 上报给收集端的代理版本号: 面板据此识别矿机跑的是哪版 agent (版本漂移排查用)。
 # **改 agent.py 行为时必须同步改这里** —— 否则面板看不出差异。
-AGENT_VERSION = "2026.12.26-1"
+AGENT_VERSION = "2026.12.26-3"
 
 # 一并上报的其它日志 (驱动安装 / 启动)。用 ":" 分隔, 可用环境变量覆盖。
 # 驱动安装脚本的多卡校验告警 (PCI 卡数 vs 驱动认出卡数) 就在 gpu-install.log,
@@ -95,6 +95,38 @@ def run_ok(cmd, timeout=8):
         return False
     except Exception:                                # noqa: BLE001
         return False
+
+
+_MINER_SVC_CACHE = None
+
+
+def _miner_service():
+    """矿工服务名 —— **每台机器不一定叫同一个名**。
+
+    实测 <矿机9>(<矿机15> 镜像)的矿工服务是 `miner.service`, 不是标准的
+    `imgtool-minerd.service`。写死一个会让 `systemctl restart` 必然失败,
+    agent 只能报「矿工重启失败 (参数已持久化, 下次开机生效)」——
+    于是面板下发的超频/改名/功耗**永远不生效**(2026-12-26 实测:
+    <矿机9> 设了上限, 两次重启全失败, 卡纹丝不动)。
+    按候选名逐个探测, 结果缓存(每进程只探一次)。
+    """
+    global _MINER_SVC_CACHE
+    if _MINER_SVC_CACHE:
+        return _MINER_SVC_CACHE
+    for cand in ("imgtool-minerd", "miner", "imgtool-miner", "peakminer"):
+        try:
+            rc = subprocess.call(["systemctl", "cat", "%s.service" % cand],
+                                 stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL)
+        except OSError:
+            continue
+        if rc == 0:
+            _MINER_SVC_CACHE = cand
+            if cand != "imgtool-minerd":
+                dbg("矿工服务名 = %s (非标准名, 已自动适配)" % cand)
+            return cand
+    _MINER_SVC_CACHE = "imgtool-minerd"
+    return _MINER_SVC_CACHE
 
 
 def instant_alert_enabled():
@@ -332,19 +364,32 @@ def miner_api(path="/summary", timeout=4):
     端口默认 4068 (start.sh 里用 --api-port 0.0.0.0:4068 打开)。
     2026-12-04: krig-miner 没有 /summary (JSON 在根路径 "/"), 格式是
     devices[].algorithms[] —— /summary 空时回落根路径并归一成 gpus[] 格式。
+    2026-12-26: --api-key *** 全要 key (除 /health), 见下方 _peak_api 解析。
     """
-    port = os.environ.get("IMGTOOL_API_PORT", "4068")
+    # 2026-12-26: start.sh 带 --api-key 后 peakminer 除 /health 全部 401
+    # (单卡算力从面板消失的事故) → port+key 从矿工 cmdline 解析 (_peak_api),
+    # 请求带 X-API-Key; 解析不到回落 env/默认端口 + 无 key (老式开放 API)。
+    api = _peak_api()
+    if api:
+        base, key = api
+    else:
+        port = os.environ.get("IMGTOOL_API_PORT", "4068")
+        base, key = "http://127.0.0.1:%s" % port, ""
+
+    def _get(url):
+        req = urllib.request.Request(url)
+        if key:
+            req.add_header("X-API-Key", key)
+        with _LOOPBACK_OPENER.open(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8", "replace") or "{}")
+
     try:
-        url = "http://127.0.0.1:%s%s" % (port, path)
-        with _LOOPBACK_OPENER.open(url, timeout=timeout) as r:
-            data = json.loads(r.read().decode("utf-8", "replace") or "{}")
+        data = _get(base + path)
     except Exception:                          # noqa: BLE001
         data = {}
     if not data and path == "/summary":
         try:
-            with _LOOPBACK_OPENER.open(
-                    "http://127.0.0.1:%s/" % port, timeout=timeout) as r:
-                data = json.loads(r.read().decode("utf-8", "replace") or "{}")
+            data = _get(base + "/")
         except Exception:                      # noqa: BLE001
             return {}
     if not (data.get("gpus") or []) and data.get("devices"):
@@ -834,11 +879,12 @@ def apply_shutdown(cmd):
     script = (
         "sleep %d; "
         "sync; "
-        "systemctl stop imgtool-minerd 2>/dev/null; "   # 矿工先停, 别在写盘时掉电
+        # 矿工先停, 别在写盘时掉电; 服务名按机器探测(有的叫 miner 而非 imgtool-minerd)
+        "systemctl stop %s 2>/dev/null; "
         "sync; "
         "sleep 1; "
         "systemctl poweroff || poweroff || shutdown -h now"
-    ) % delay
+    ) % (delay, _miner_service())
     subprocess.Popen(["/bin/sh", "-c", script],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      start_new_session=True)
@@ -889,7 +935,7 @@ def check_stall(payload, now):
     if now - _STALL["since"] >= STALL_SECS:
         dbg("矿工假活 %.0f 秒 (矿池已连但算力 0) → 重启矿工"
             % (now - _STALL["since"]))
-        run(["systemctl", "restart", "imgtool-minerd"], timeout=30)
+        run(["systemctl", "restart", _miner_service()], timeout=30)
         _STALL["since"] = now
 
 
@@ -921,6 +967,7 @@ def stream_loop(shipper, url, tick=0.2, stat_every=5.0, stop_event=None):
                 # 让收集端第一时间拿到"死机前现场"。
                 payload["log"] = shipper.lines()
                 try:
+                    _oc_pending_flush()
                     st = build_payload(shipper, log_chunk="")
                     for k in ("gpus", "hashrate_hs", "hashrate_str",
                               "cpu_temp", "cpu_cores", "load",
@@ -942,6 +989,7 @@ def stream_loop(shipper, url, tick=0.2, stat_every=5.0, stop_event=None):
         if not chunk and not send_stat:
             continue
         if send_stat:
+            _oc_pending_flush()
             payload = build_payload(shipper, log_chunk=chunk)
             snap.add(payload.get("gpus"), payload.get("hashrate_hs"),
                      payload.get("cpu_temp"))
@@ -975,6 +1023,50 @@ def stream_loop(shipper, url, tick=0.2, stat_every=5.0, stop_event=None):
                 dbg("上报失败 %d 次 (继续重试)" % fails)
 
 
+def _gpu_patterns():
+    """逐卡型号名 pattern (nvidia-smi 枚举序, 与 start.sh 的每卡列表同序).
+
+    供 MODEL_* 折算: 面板每卡列表是位置的, start.sh 的 MODEL_* 是型号名的 ——
+    下发时把「槽位值+当前卡型号」折成型号映射, 拔卡/换卡/挪序后仍按名给对档.
+    剥掉 "NVIDIA GeForce " 前缀 ("RTX 5070 Ti" 已足够唯一匹配);
+    取不到返回 None (调用方保留既有 MODEL_* 行不动).
+    """
+    out = run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+              timeout=15)
+    pats = []
+    for line in out.splitlines():
+        n = line.strip()
+        if not n:
+            continue
+        if n.startswith("NVIDIA GeForce "):
+            n = n[len("NVIDIA GeForce "):]
+        pats.append(n)
+    return pats or None
+
+
+def _model_map_value(list_str, patterns):
+    """位置式每卡列表 + 卡序型号 pattern → "pat=val,..." 型号映射串.
+
+    规则: 空槽不入映射 (=用全局基准值); 超出卡数的槽忽略;
+    同型号多槽取值全同 → 折叠成一条; 取值不同 → 位置列表更准,
+    返回 None (调用方删掉对应 MODEL_* 行, 位置式接管).
+    """
+    if not list_str or not patterns:
+        return None
+    seen = {}
+    for i, part in enumerate(list_str.split(",")):
+        part = part.strip()
+        if not part or i >= len(patterns):
+            continue
+        pat = patterns[i]
+        if pat in seen and seen[pat] != part:
+            return None   # 同型号多槽取值不同 → 位置列表更准 (保每卡差异), 不折叠
+        seen[pat] = part
+    if len(set(seen.values())) <= 1:
+        return None       # 全同(或单值) → 位置列表本就位置无关
+    return ",".join("%s=%s" % (k, v) for k, v in seen.items())
+
+
 def apply_oc(cmd):
     """超频指令: 校验 → 写覆盖文件 → 重启矿工生效.
 
@@ -987,6 +1079,10 @@ def apply_oc(cmd):
           "power_mode":"limit|off",
           "gpu_core":"200,,100",   # 单卡覆盖 (逗号列表, 空槽=用全局)
           "gpu_mem":"", "gpu_power":""}
+
+    写入语义: 合并保留 (下发 10 键覆盖, MODEL_*/DEV_MODE 等未知键保留);
+    每卡列表同时折算成 MODEL_* 型号映射 (_gpu_patterns/_model_map_value),
+    拔卡/换卡/挪序后 start.sh 仍按型号名匹配给对档.
     """
     ints = ("core", "mem", "power", "cap")
     vals = {}
@@ -1015,17 +1111,49 @@ def apply_oc(cmd):
         v = str(cmd.get(key, "") or "").strip().lower()
         return v if v in allowed else default
 
-    content = (
-        "CORE=%s\nMEM=%s\nPOWER=%s\n"
-        "CORE_MODE=%s\nMEM_MODE=%s\nPOWER_MODE=%s\n"
-        "GPU_CORE=%s\nGPU_MEM=%s\nGPU_POWER=%s\n"
-        "CAP=%s\nGPU_CAP=%s\n" % (
-            vals["core"], vals["mem"], vals["power"],
-            _mode("core_mode", ("offset", "fixed", "off"), "offset"),
-            _mode("mem_mode", ("lock", "offset", "off"), "lock"),
-            _mode("power_mode", ("limit", "off"), "limit"),
-            gpu_core, gpu_mem, gpu_power,
-            vals["cap"], gpu_cap))
+    # ---- 合并保留式写入: 先读现有 conf (MODEL_*/DEV_MODE 等未知键保留),
+    #      再叠上本次下发的 10 键; MODEL_* 按本次每卡列表+当前卡型号重建 ----
+    old = {}
+    try:
+        with open(OC_CONF) as f:
+            for l in f:
+                l = l.strip()
+                if l and not l.startswith("#") and "=" in l:
+                    k, v = l.split("=", 1)
+                    old[k.strip()] = v.strip()
+    except OSError:
+        pass
+    new = dict(old)
+    new.update({
+        "CORE": vals["core"], "MEM": vals["mem"], "POWER": vals["power"],
+        "CORE_MODE": _mode("core_mode", ("offset", "fixed", "off"), "offset"),
+        "MEM_MODE": _mode("mem_mode", ("lock", "offset", "off"), "lock"),
+        "POWER_MODE": _mode("power_mode", ("limit", "off"), "limit"),
+        "GPU_CORE": gpu_core, "GPU_MEM": gpu_mem, "GPU_POWER": gpu_power,
+        "CAP": vals["cap"], "GPU_CAP": gpu_cap,
+    })
+    # MODEL_* = 每卡列表的型号名版 (start.sh _model_pick 按名匹配, 免疫拔卡/换卡/挪序).
+    # 空列表或值全同 → 位置列表已位置无关 → 删掉该 MODEL_* 行;
+    # 取不到型号名 (nvidia-smi 挂) → 保留旧 MODEL_* 行不动.
+    pats = _gpu_patterns()
+    if pats is None and (gpu_core or gpu_mem or gpu_power or gpu_cap):
+        dbg("MODEL_* 折算: 取不到显卡型号名, 保留既有 MODEL_* 行")
+    for key, lst in (("CORE", gpu_core), ("MEM", gpu_mem),
+                     ("POWER", gpu_power), ("CAP", gpu_cap)):
+        if pats is None:
+            continue
+        mm = _model_map_value(lst, pats)
+        mk = "MODEL_" + key
+        if mm is None:
+            new.pop(mk, None)
+        else:
+            new[mk] = mm
+    order = ["CORE", "MEM", "POWER", "CORE_MODE", "MEM_MODE", "POWER_MODE",
+             "GPU_CORE", "GPU_MEM", "GPU_POWER", "CAP", "GPU_CAP",
+             "MODEL_CORE", "MODEL_MEM", "MODEL_POWER", "MODEL_CAP"]
+    keys = ([k for k in order if k in new]
+            + [k for k in new if k not in order])
+    content = "".join("%s=%s\n" % (k, new[k]) for k in keys)
     tmp = OC_CONF + ".new"
     with open(tmp, "w") as f:
         f.write(content)
@@ -1035,7 +1163,7 @@ def apply_oc(cmd):
     if not any(vals.values()) and not (gpu_core or gpu_mem or gpu_power or gpu_cap):
         return
     # 交给 start.sh 展开成矿工原生参数 → 重启矿工生效
-    if run_ok(["systemctl", "restart", "imgtool-minerd"], timeout=30):
+    if run_ok(["systemctl", "restart", _miner_service()], timeout=30):
         dbg("超频已下发 (含单卡覆盖/上限), 矿工已重启生效")
     else:
         dbg("矿工重启失败 (参数已持久化, 下次开机生效)")
@@ -1148,18 +1276,175 @@ def _base_clock(idx):
     return None
 
 
+_PEAK_API_CACHE = {"t": 0.0, "v": None}
+
+
+def _peak_api():
+    """从运行中矿工的 cmdline 解析 (base_url, api_key), 5s 缓存; 无 --api-port 返回 None.
+
+    缓存原因: miner_api/read_oc/gpu_list 每个上报 tick (~0.2s) 都会调, /proc 扫描
+    不便宜; port/key 在矿工运行期间不变, 5s 陈旧无感。
+    """
+    _now = time.time()
+    if _now - _PEAK_API_CACHE["t"] < 5:
+        return _PEAK_API_CACHE["v"]
+    port = key = None
+    try:
+        _pids = os.listdir("/proc")
+    except OSError:                      # Windows/测试环境无 /proc
+        _pids = []
+    for pid in _pids:
+        if not pid.isdigit():
+            continue
+        try:
+            with open("/proc/%s/cmdline" % pid, "rb") as f:
+                raw = f.read().decode("utf-8", "replace")
+        except OSError:
+            continue
+        if "--api-port" not in raw:
+            continue
+        args = [a for a in raw.split("\x00") if a]
+        for i, a in enumerate(args):
+            if a == "--api-port" and i + 1 < len(args):
+                port = args[i + 1].strip().split(":")[-1]
+            elif a == "--api-key" and i + 1 < len(args):
+                key = args[i + 1]
+        if port:
+            break
+    result = ("http://127.0.0.1:%s" % port, key or "") if port else None
+    _PEAK_API_CACHE["t"] = _now
+    _PEAK_API_CACHE["v"] = result
+    return result
+
+
+def _api_json(base, key, method, path, body=None, timeout=8):
+    req = urllib.request.Request(
+        base + path,
+        data=json.dumps(body).encode("utf-8") if body is not None else None,
+        method=method)
+    req.add_header("Content-Type", "application/json")
+    if key:
+        req.add_header("X-API-Key", key)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        txt = r.read().decode("utf-8", "replace")
+    return json.loads(txt) if txt.strip() else None
+
+
+def _oc_profiles(api):
+    """GET /control/oc → {gpu_id: entry}; None = API 不可用 (矿工没开 --api-control)."""
+    try:
+        lst = _api_json(api[0], api[1], "GET", "/control/oc")
+    except Exception:                                # noqa: BLE001
+        return None
+    if not isinstance(lst, list):
+        return None
+    out = {}
+    for e in lst:
+        if isinstance(e, dict) and isinstance(e.get("id"), int):
+            out[e["id"]] = e
+    return out or None
+
+
+_OC_PENDING = []   # [(deadline_ts, api, idx, item)] — 限频热改排队, 到点由主循环重放
+
+
+def _oc_pending_flush():
+    """限频队列重放: 主循环每 tick 调一次 (空列表时零成本).
+
+    GET 当前 profile → 合并排队 item → PUT; 又撞限频就按 Retry-After 重排;
+    卡已不在 API 列表 → 丢弃。队列是内存态 (agent 重启丢未重放项, 可接受)。
+    """
+    global _OC_PENDING
+    if not _OC_PENDING:
+        return
+    now = time.time()
+    still = []
+    for dl, api, idx, item in _OC_PENDING:
+        if now < dl:
+            still.append((dl, api, idx, item))
+            continue
+        ent = "MISSING"
+        try:
+            lst = _api_json(api[0], api[1], "GET", "/control/oc", timeout=8)
+            ent = next((e for e in (lst or [])
+                        if isinstance(e, dict) and e.get("id") == idx), None)
+        except Exception:                          # noqa: BLE001
+            ent = None                             # GET 失败 → 稍后再试
+        if ent == "MISSING":
+            dbg("GPU%d 已不在 API 列表, 丢弃排队热改" % idx)
+            continue
+        if ent is None:
+            still.append((now + 37, api, idx, item))
+            continue
+        prof = {k: v for k, v in (ent.get("profile") or {}).items()
+                if v is not None}
+        for k, pk in (("core", "core"), ("cap", "lcore"),
+                      ("mem", "lmem"), ("power", "power")):
+            if item.get(k) is not None:
+                prof[pk] = int(item[k])
+        try:
+            r = _api_json(api[0], api[1], "PUT", "/control/oc/%d" % idx,
+                          prof, timeout=10)
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                ra = ""
+                try:
+                    ra = str(e.headers.get("Retry-After") or "")
+                except Exception:                  # noqa: BLE001
+                    pass
+                m = re.search(r"\d+", ra)
+                r = {"error": "try again in %s s" % (m.group(0) if m else 36)}
+            else:
+                r = {"error": str(e)}
+        except Exception as e:                     # noqa: BLE001
+            r = {"error": str(e)}
+        if isinstance(r, dict) and "applied" in r:
+            dbg("GPU%d 延迟热改 → %s (source=%s)" % (
+                idx, ", ".join(r.get("applied") or []), r.get("source")))
+            continue
+        err = str((r or {}).get("error", ""))
+        m = re.search(r"(\d+)\s*s", err)
+        if err and m:
+            still.append((now + int(m.group(1)) + 1, api, idx, item))
+        else:
+            dbg("GPU%d 延迟热改失败 %r" % (idx, r))
+    _OC_PENDING = still
+
+
 def apply_oc_live(cmd):
-    """热改单卡超频 (不重启矿工): nvidia-smi 定频/显存/功耗, 逐卡执行.
+    """热改单卡超频 (不重启矿工): peakminer API 优先, nvidia-smi 兜底.
 
     cmd: {"type":"oc_live","items":[{"i":0,"cap":2700,"mem":810,"power":250}]}
 
-    nvidia-smi **没有偏移接口** (只有 -lgc/-lmc/-pl 三个绝对值命令, 驱动 610 亦然):
-    core(偏移) 必须折算成定频下发: `lock = boost基准 + 新偏移`, 再与**生效上限**取小
-    (上限 = 命令给的 cap, 没给就取矿工 cmdline 的 --gpu-lcore, 保证永不越上限)。
-    绝不能拿偏移值直接当定频 (旧 bug: 偏移400 → `nvidia-smi -lgc 400`, 把卡锁死在
-    400MHz, 实测 5070Ti 从 2842MHz 掉到 427MHz)。
+    ① API 路 (start.sh 带 --api-control oc): GET /control/oc 取每卡当前 profile
+       → 合并 item → PUT 回**完整** profile (剥 null)。矿工自己用与 CLI 同一套
+       引擎生效 (source→"api") —— 单卡、不重启、不被写回、偏移走曲线。
+       **写入限频 ~35s: 撞限频不再就地 sleep (会把上报循环卡断 → 面板整机
+       离线一分钟, 12-26 实测), 而是入 _OC_PENDING 队列, 主循环到点重放
+       (_oc_pending_flush), 遥测不断流。**
+       注意: API profile 只活到下次矿工重启 (持久化走 apply_oc 下断路)。
+    ② nvidia-smi 兜底 (老矿工没开 --api-control, 404): 无偏移接口, core 偏移
+       折算定频 lock = boost基准 + 偏移, 再与生效上限取小; 不能拿偏移当定频
+       (旧 bug 锁死 400MHz)。
     """
     ok = 0
+    api = _peak_api()
+    profiles = None
+    oc_ok = False
+    if api:
+        try:
+            lst = _api_json(api[0], api[1], "GET", "/control/oc", timeout=8)
+            profiles = {}
+            for e in (lst or []):
+                if isinstance(e, dict) and isinstance(e.get("id"), int):
+                    profiles[e["id"]] = e
+            oc_ok = bool(profiles)
+        except urllib.error.HTTPError as e:
+            oc_ok = e.code != 404      # 404=老矿工没 control; 429/断连=排队
+        except Exception:                          # noqa: BLE001
+            oc_ok = False
+    if profiles:
+        dbg("OC 热改 → peakminer API (%s, %d 卡)" % (api[0], len(profiles)))
     for it in (cmd.get("items") or []):
         try:
             idx = int(it.get("i"))
@@ -1184,6 +1469,67 @@ def apply_oc_live(cmd):
         if raw_cap is not None and cap is None:
             dbg("GPU%d 上限值非法 %r, 跳过该卡" % (idx, raw_cap))
             continue
+        # ---- ① peakminer API: 合并后全量 PUT; 限频 → 延迟队列 ----
+        if oc_ok:
+            qitem = {"core": core, "cap": cap, "mem": mem, "power": power}
+            if profiles and idx in profiles:
+                prof = {k: v for k, v in
+                        (profiles[idx].get("profile") or {}).items()
+                        if v is not None}
+                touched = False
+                if core is not None:
+                    prof["core"] = core
+                    touched = True
+                if cap is not None:
+                    prof["lcore"] = cap
+                    touched = True
+                if mem is not None:
+                    prof["lmem"] = mem
+                    touched = True
+                if power is not None:
+                    prof["power"] = power
+                    touched = True
+                if touched:
+                    try:
+                        r = _api_json(api[0], api[1], "PUT",
+                                      "/control/oc/%d" % idx, prof, timeout=10)
+                    except urllib.error.HTTPError as e:
+                        if e.code == 429:
+                            ra = ""
+                            try:
+                                ra = str(e.headers.get("Retry-After") or "")
+                            except Exception:      # noqa: BLE001
+                                pass
+                            mm = re.search(r"\d+", ra)
+                            wait = int(mm.group(0)) if mm else 36
+                            _OC_PENDING.append(
+                                (time.time() + wait + 1, api, idx, qitem))
+                            dbg("GPU%d API 限频, 排队 ~%ds 后重试" % (idx, wait + 1))
+                            continue
+                        r = {"error": str(e)}
+                    except Exception as e:         # noqa: BLE001
+                        r = {"error": str(e)}
+                    if isinstance(r, dict) and "applied" in r:
+                        dbg("GPU%d API 热改 → %s (source=%s)" % (
+                            idx, ", ".join(r.get("applied") or []),
+                            r.get("source")))
+                        ok += 1
+                        continue
+                    err = str((r or {}).get("error", ""))
+                    mm = re.search(r"(\d+)\s*s", err)
+                    if err and mm:
+                        _OC_PENDING.append(
+                            (time.time() + int(mm.group(1)) + 1, api, idx, qitem))
+                        dbg("GPU%d API 限频, 排队 ~%ds 后重试"
+                            % (idx, int(mm.group(1)) + 1))
+                        continue
+                    dbg("GPU%d API 热改失败 %r → nvidia-smi 兜底" % (idx, r))
+            else:
+                # 读 profile 也被限频/断连 → 排队 (别走 nvidia-smi: 照样被写回)
+                _OC_PENDING.append((time.time() + 37, api, idx, qitem))
+                dbg("GPU%d API 读限频, 排队 ~37s 后重试" % idx)
+                continue
+        # ---- ② nvidia-smi 兜底 (原逻辑) ----
         lock = None
         if core is not None:
             base = _base_clock(idx)
@@ -1270,7 +1616,7 @@ def apply_rename(cmd):
     # C) 改矿池 worker 名 -> 重启矿工 (start.sh 从 NAME_CONF 读 WORKER)
     if do_worker:
         try:
-            run(["systemctl", "restart", "imgtool-minerd"], timeout=20)
+            run(["systemctl", "restart", _miner_service()], timeout=20)
             dbg("矿工已重启 (worker 名生效)")
         except Exception as e:                    # noqa: BLE001
             dbg("重启矿工失败: %s" % e)
@@ -1302,7 +1648,7 @@ def _read_penalty():
     return out
 
 
-def read_oc():
+def _read_oc_base():
     """回读矿机当前生效的超频参数 (供监控软件展示).
 
     优先级: 运行中矿工的命令行 (最准) > /etc/imgtool-oc.conf > start.sh 烘焙值。
@@ -1439,6 +1785,35 @@ def read_oc():
         out["source"] = src_name
         return out
     return out
+
+
+def read_oc():
+    """回读 OC = _read_oc_base() + peakminer API 运行时 profile 叠加.
+
+    开了 --api-control oc 时 GET /control/oc 给出每卡实时 profile (含 API 热改的值)
+    → 叠加到 gpu_* 列表, 面板数字跟着按钮走; source 加 "+peakminer-API" 后缀。
+    API 不可用时完全走老路 (生效记录 > cmdline > conf > 烘焙值)。
+    """
+    out = _read_oc_base()
+    try:
+        api = _peak_api()
+        profiles = _oc_profiles(api) if api else None
+    except Exception:                                # noqa: BLE001
+        profiles = None
+    if profiles:
+        ids = sorted(profiles)
+
+        def _pv(i, k):
+            v = (profiles[i].get("profile") or {}).get(k)
+            return "" if v is None else str(v)
+
+        out["gpu_core"] = ",".join(_pv(i, "core") for i in ids)
+        out["gpu_mem"] = ",".join(_pv(i, "lmem") for i in ids)
+        out["gpu_cap"] = ",".join(_pv(i, "lcore") for i in ids)
+        out["gpu_power"] = ",".join(_pv(i, "power") for i in ids)
+        out["source"] = (out.get("source") or "") + "+peakminer-API"
+    return out
+
 
 
 def build_payload(shipper, log_chunk=None):
