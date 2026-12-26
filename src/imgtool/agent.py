@@ -856,6 +856,40 @@ def apply_reboot(cmd):
         start_new_session=True)
 
 
+def apply_clear_penalty(cmd):
+    """取消降频惩罚: 删掉 /etc/imgtool-oc-penalty 并重启矿工。
+
+    看门狗每掉一次卡就往这个文件写 +50MHz(GLOBAL 全局 + GPU 每卡列表),
+    start.sh 拼矿工参数时把它们减掉。面板点「取消降频惩罚」= 删文件 + 重启矿工,
+    让超频回到用户设的基准值。
+
+    之前 agent 压根没认 `clear_penalty` 这个指令类型(两个分发块都没有), 所以
+    面板点了没反应、惩罚文件原地不动 —— 2026-12-26 实测 big 上 GLOBAL=100 一直没清掉。
+
+    延迟重启的理由同 apply_reboot: 好让本次 HTTP 响应先发回收集端, 否则收集端
+    只看到连接断开, 分不清是"重启"还是"死机"。
+    """
+    try:
+        os.remove(PEN_FILE)
+        dbg("已删除降频惩罚文件 %s" % PEN_FILE)
+    except FileNotFoundError:
+        dbg("降频惩罚文件本就不存在 (%s), 无需清除" % PEN_FILE)
+    except OSError as e:
+        dbg("删 %s 失败: %s" % (PEN_FILE, e))
+        return
+    try:
+        delay = int(cmd.get("delay") or 3)
+    except (TypeError, ValueError):
+        delay = 3
+    delay = max(1, min(delay, 60))
+    svc = _miner_service()
+    dbg("%d 秒后重启矿工 %s (超频回到基准, 不再扣惩罚)" % (delay, svc))
+    subprocess.Popen(
+        ["/bin/sh", "-c", "sleep %d; systemctl restart %s" % (delay, svc)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True)
+
+
 def apply_shutdown(cmd):
     """关机 (供断电前使用)。
 
@@ -904,6 +938,8 @@ def run_commands(data):
                 apply_reboot(cmd)
             elif cmd.get("type") == "shutdown":
                 apply_shutdown(cmd)
+            elif cmd.get("type") == "clear_penalty":
+                apply_clear_penalty(cmd)
         except Exception as e:            # 单条指令失败不影响心跳
             dbg("指令执行失败: %s" % e)
 
@@ -1892,6 +1928,8 @@ def report_once(shipper):
                 apply_oc_live(cmd)
             elif cmd.get("type") == "rename":
                 apply_rename(cmd)
+            elif cmd.get("type") == "clear_penalty":
+                apply_clear_penalty(cmd)
         except Exception as e:            # 单条指令失败不影响心跳
             dbg("指令执行失败: %s" % e)
     maybe_rotate(LOG_FILE)
