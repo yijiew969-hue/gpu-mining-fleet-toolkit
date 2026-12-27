@@ -1399,6 +1399,30 @@ impl MonitorApp {
         });
     }
 
+    /// 选中矿机时把全局超频输入框回填成该机上报值 (2026-12-27, 对应
+    /// Python 侧 minermon._on_select 的同款修复): e_core/e_cap/e_mem/e_power
+    /// 以前只有用户手输才有值、从不与矿机实际配置同步 —— 「设置完的/重开
+    /// 显示的/实际生效的」各说各话的根源之一。只回填单个整数值 (列表值如
+    /// "400,400" 属于单卡对话框, 塞进来会被整数校验拒掉)。
+    fn refill_oc_fields(&mut self) {
+        let Some(key) = self.selected_key() else { return };
+        let oc = {
+            let core = self.core.lock().unwrap_or_else(|e| e.into_inner());
+            core.miner_snapshot_values(&key)
+                .map(|s| s.get("oc").cloned().unwrap_or(serde_json::Value::Null))
+                .unwrap_or(serde_json::Value::Null)
+        };
+        let g = |k: &str| -> String {
+            let s = oc.get(k).and_then(|v| v.as_str())
+                .unwrap_or("").trim().to_string();
+            if s.parse::<i32>().is_ok() { s } else { String::new() }
+        };
+        self.e_core = g("core");
+        self.e_mem = g("mem");
+        self.e_power = g("power");
+        self.e_cap = g("cap");
+    }
+
     /// 应用到所选矿机 (对应 _apply_oc)。
     pub fn act_apply_oc(&mut self) {
         let Some(key) = self.selected_key() else {
@@ -1406,6 +1430,18 @@ impl MonitorApp {
             return;
         };
         let name = self.disp_name().unwrap_or_else(|| key.clone());
+        // 回传该机当前单卡覆盖 (gpu_*) 再改全局 (2026-12-27, 对应 Python 侧
+        // 同款修复): queue_oc -> agent apply_oc 整份覆盖写 oc.conf, 不回传就
+        // 把单卡槽位冲掉 (「面板操作后要补」的老坑, 两侧同犯)。
+        let (oc_gc, oc_gm, oc_gp, oc_gcap) = {
+            let core = self.core.lock().unwrap_or_else(|e| e.into_inner());
+            let oc = core.miner_snapshot_values(&key)
+                .map(|s| s.get("oc").cloned().unwrap_or(serde_json::Value::Null))
+                .unwrap_or(serde_json::Value::Null);
+            let g = |k: &str| oc.get(k).and_then(|v| v.as_str())
+                .unwrap_or("").to_string();
+            (g("gpu_core"), g("gpu_mem"), g("gpu_power"), g("gpu_cap"))
+        };
         let res = {
             let mut core = self.core.lock().unwrap_or_else(|e| e.into_inner());
             core.queue_oc(
@@ -1413,14 +1449,14 @@ impl MonitorApp {
                 &self.e_core,
                 &self.e_mem,
                 &self.e_power,
-                "",
-                "",
-                "",
+                &oc_gc,
+                &oc_gm,
+                &oc_gp,
                 "offset",
                 "",
                 "",
                 &self.e_cap,
-                "",
+                &oc_gcap,
             )
         };
         if let Err(e) = res {
@@ -1968,6 +2004,7 @@ impl MonitorApp {
         }
         if let Some(k) = clicked_key {
             self.selected = Some(k);
+            self.refill_oc_fields();
         }
     }
 

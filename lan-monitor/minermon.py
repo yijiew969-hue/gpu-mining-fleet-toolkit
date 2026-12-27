@@ -2207,6 +2207,18 @@ class App(tk.Tk):
             self.gempty.place(relx=0.5, rely=0.5, anchor="center")
             return
         self.gempty.place_forget()
+        # 全局超频输入框回填该机的上报值 (2026-12-27): 之前这四个框只有用户
+        # 手输才有值、从不与矿机实际配置同步 —— 「设置完的/重开显示的/实际
+        # 生效的」三份数据各说各话的根源之一。回填后框里=该机当前配置,
+        # 清掉哪个哪个才真的没了。列表值 (如 <矿机5> 的 "400,400") 不是单整数,
+        # 不回填 (那是单卡对话框的领域), 免得应用时被整数校验拒掉。
+        oc = r.get("oc") or {}
+        for e_, k_ in ((self.e_core, "core"), (self.e_mem, "mem"),
+                       (self.e_power, "power"), (self.e_cap, "cap")):
+            e_.delete(0, "end")
+            v_ = str(oc.get(k_) or "").strip()
+            if v_ and v_.lstrip("-").isdigit():
+                e_.insert(0, v_)
         rows_g = self.core.gpu_rows(r["key"])
         self.gpu_hint.set(
             "共 %d 张卡 (这是实际卡数)。『份额 成/拒/失效』: 成=矿池已接受, "
@@ -2301,9 +2313,17 @@ class App(tk.Tk):
             messagebox.showwarning("提示", "请先在矿机列表中选择一台")
             return
         mode = "offset"
+        # 回传该机当前的单卡覆盖 (gpu_*) 再改全局: queue_oc -> apply_oc 是
+        # 整份覆盖写 conf, 不回传就把单卡槽位冲掉 (skill 里「面板操作后要补」
+        # 的老坑)。2026-12-27: 用户清全局上限时差点连单卡 400/810 一起冲掉。
+        _oc = r.get("oc") or {}
         try:
             self.core.queue_oc(r["key"], self.e_core.get(),
                                self.e_mem.get(), self.e_power.get(),
+                               gpu_core=_oc.get("gpu_core", ""),
+                               gpu_mem=_oc.get("gpu_mem", ""),
+                               gpu_power=_oc.get("gpu_power", ""),
+                               gpu_cap=_oc.get("gpu_cap", ""),
                                core_mode=mode, cap=self.e_cap.get())
         except ValueError as e:
             messagebox.showerror("参数错误", str(e))
