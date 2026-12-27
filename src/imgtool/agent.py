@@ -1745,7 +1745,14 @@ def _read_oc_base():
         "--gpu-power": ("power", "limit"),
     }
 
-    # 1) 运行中矿工命令行 (真实生效值)
+    # 1) 运行中矿工命令行 (真实生效值) —— 只收集、不短路返回。
+    #    旧代码解析不出值也照样 return「运行中矿工」+全空, 把下面的 oc.conf
+    #    真值全屏蔽掉。<矿机9> 就是这样: 它的 OC 由 start.sh 启动后按 oc.conf
+    #    用 NVML 应用, cmdline 里只有 --gpu-lmem0 810 这种编号标志 ——
+    #    substring 门被 "--gpu-lmem" ⊂ "--gpu-lmem0" 误触发, 解析循环又只认
+    #    不带编号的 FLAGS 键, 于是空手返回, 单卡对话框无预填。
+    #    (2026-12-27 修)
+    cmd_hit = False
     try:
         for pid in os.listdir("/proc"):
             if not pid.isdigit():
@@ -1763,6 +1770,7 @@ def _read_oc_base():
                 continue
             args = [a for a in raw.split("\x00") if a]
             core_v = lcore_v = None
+            num = {}
             for i, a in enumerate(args):
                 if i + 1 >= len(args):
                     break
@@ -1776,24 +1784,44 @@ def _read_oc_base():
                         field, mode = spec
                         out[field] = args[i + 1]
                         out[field + "_mode"] = mode
-            # --gpu-lcore 双义 (start.sh 展开规则):
-            #   CORE_MODE=offset + CAP → 同时发 --gpu-core <偏移> 和 --gpu-lcore <上限>
-            #   CORE_MODE=fixed        → 只发 --gpu-lcore <定频>, 不发 cap
-            # 旧逻辑两个都写 core 字段互相覆盖 → 偏移被上限顶掉, 监控里偏移列显示成上限值
-            # (2026-12-25 实测 <矿机6>: 设偏移400+上限2850 → 回读成 core=2850/fixed, 400 丢失)。
+                        cmd_hit = True
+                        continue
+                    m = re.match(r"--gpu-(core|lcore|mem|lmem|power)(\d+)$", a)
+                    if m:
+                        # 编号单卡形式 (--gpu-lmem0 810): 落进 gpu_* 列表对应槽位
+                        kind, gi = m.group(1), int(m.group(2))
+                        key = {"core": "gpu_core", "lcore": "gpu_cap",
+                               "mem": "gpu_mem", "lmem": "gpu_mem",
+                               "power": "gpu_power"}[kind]
+                        lst = num.setdefault(key, [])
+                        while len(lst) <= gi:
+                            lst.append("")
+                        lst[gi] = args[i + 1].strip()
+                        cmd_hit = True
+            # --gpu-lcore 双义 (start.sh 展开规则): offset+CAP 时同时发
+            # --gpu-core <偏移> 和 --gpu-lcore <上限>; fixed 时只发 --gpu-lcore。
             # --gpu-lcore 恒为「上限/锁定频率」→ 只写 cap, 永不写 core(偏移字段)。
-            # 之前 elif 把它写进 core, 等于把核心实际值当成偏移显示。
             if core_v is not None:
                 out["core"], out["core_mode"] = core_v, "offset"
+                cmd_hit = True
             if lcore_v is not None:
                 out["cap"] = lcore_v
-            out["source"] = "运行中矿工"
-            return out
+                cmd_hit = True
+            for key, lst in num.items():
+                if any(lst):
+                    out[key] = ",".join(lst)
+            if cmd_hit:
+                break    # 第一个认出 OC 标志的矿工进程就是它(同旧逻辑)
     except OSError:
         pass
 
-    # 2) 覆盖文件 (_conf 已在上面定义)
-
+    # 2) 覆盖文件 / 镜像烘焙值 —— 收进 conf, 最后与 cmdline 按字段合并。
+    #    门槛修正(2026-12-27): 全局 CORE/MEM/POWER 或单卡 GPU_CORE/GPU_MEM/
+    #    GPU_POWER/CAP/GPU_CAP 任一有值都算「配了」。旧门槛只看全局三项 ——
+    #    <矿机9> 这种「全局全空、只配单卡槽位」(GPU_CORE=400,,400,400) 的机器
+    #    被判成没配置, 整份 oc.conf 被跳过 (单卡无预填的根因之二)。
+    conf = {}
+    conf_src = ""
     for path, src_name in ((OC_CONF, "覆盖文件"),
                            ("/opt/miner/start.sh", "镜像烘焙值"),
                            ("/opt/miner/peakminer/start.sh", "镜像烘焙值")):
@@ -1801,25 +1829,63 @@ def _read_oc_base():
         if not got:
             continue
         pre = "" if src_name == "覆盖文件" else "OC_"
-        if not any(got.get(pre + k) for k in ("CORE", "MEM", "POWER")):
+        if not any(got.get(pre + k) for k in
+                   ("CORE", "MEM", "POWER", "GPU_CORE", "GPU_MEM",
+                    "GPU_POWER", "CAP", "GPU_CAP")):
             continue
-        out["core"] = got.get(pre + "CORE", "")
-        out["mem"] = got.get(pre + "MEM", "")
-        out["power"] = got.get(pre + "POWER", "")
+        conf["core"] = got.get(pre + "CORE", "")
+        conf["mem"] = got.get(pre + "MEM", "")
+        conf["power"] = got.get(pre + "POWER", "")
         if src_name == "覆盖文件":
-            out["core_mode"] = got.get("CORE_MODE", "offset") or "offset"
-            out["mem_mode"] = got.get("MEM_MODE", "lock") or "lock"
-            out["power_mode"] = got.get("POWER_MODE", "limit") or "limit"
-            out["gpu_core"] = got.get("GPU_CORE", "")
-            out["gpu_mem"] = got.get("GPU_MEM", "")
-            out["gpu_power"] = got.get("GPU_POWER", "")
+            conf["core_mode"] = got.get("CORE_MODE", "offset") or "offset"
+            conf["mem_mode"] = got.get("MEM_MODE", "lock") or "lock"
+            conf["power_mode"] = got.get("POWER_MODE", "limit") or "limit"
+            conf["gpu_core"] = got.get("GPU_CORE", "")
+            conf["gpu_mem"] = got.get("GPU_MEM", "")
+            conf["gpu_power"] = got.get("GPU_POWER", "")
             # CAP/GPU_CAP 之前从没回读过 → 监控「上限」列恒空。
             # start.sh 在 CORE_MODE=fixed 时忽略 CAP, 那种情况下不显示。
-            if out["core_mode"] != "fixed":
-                out["cap"] = got.get("CAP", "")
-                out["gpu_cap"] = got.get("GPU_CAP", "")
-        out["source"] = src_name
-        return out
+            if conf["core_mode"] != "fixed":
+                conf["cap"] = got.get("CAP", "")
+                conf["gpu_cap"] = got.get("GPU_CAP", "")
+        conf_src = src_name
+        break
+
+    # 3) 合并: cmdline(实际在跑)优先, 空字段用 conf 补; source 拼来源。
+    #    gpu_* 是「每卡逗号列表」→ 必须按槽位合并, 不能整串取舍: cmdline 的
+    #    --gpu-lmem0 810 只占槽0, 整串取舍会把 conf 的 GPU_MEM=810,810,810,810
+    #    截成 "810" → 单卡对话框显存列 1-3 号卡显示为空 (2026-12-27 实测:
+    #    用户设了 810x4, 重开对话框只剩槽0 —— 「设置完 != 再次打开显示」)。
+    _LIST_KEYS = ("gpu_core", "gpu_mem", "gpu_power", "gpu_cap")
+    for k in _LIST_KEYS:
+        cv = (out.get(k) or "").strip()
+        nv = (conf.get(k) or "").strip()
+        if not nv:
+            continue
+        cl = [x.strip() for x in cv.split(",")] if cv else []
+        nl = [x.strip() for x in nv.split(",")] if nv else []
+        merged = []
+        for i in range(max(len(cl), len(nl))):
+            a = cl[i] if i < len(cl) else ""
+            b = nl[i] if i < len(nl) else ""
+            merged.append(a or b)      # cmdline 槽位优先, 空槽用 conf 补
+        while merged and not merged[-1]:
+            merged.pop()               # 尾部空槽不保留(与面板 _trim 同口径)
+        out[k] = ",".join(merged)
+    _MODE_DEFAULT = {"core_mode": "offset", "mem_mode": "lock",
+                     "power_mode": "limit"}
+    for k, v in conf.items():
+        if k in _LIST_KEYS or not v:
+            continue
+        cur = out.get(k)
+        if not cur or (k in _MODE_DEFAULT and cur == _MODE_DEFAULT[k]):
+            out[k] = v
+    if cmd_hit and conf_src:
+        out["source"] = "运行中矿工+" + conf_src
+    elif cmd_hit:
+        out["source"] = "运行中矿工"
+    elif conf_src:
+        out["source"] = conf_src
     return out
 
 

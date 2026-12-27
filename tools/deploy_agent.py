@@ -106,7 +106,17 @@ def main():
         sys.exit("找不到 %s" % AGENT_SRC)
     md5 = md5_local()
     print("本地 agent.py md5 = %s" % md5)
-    targets = [(ip, ip) for ip in args.rigs] if args.rigs else DEFAULT_RIGS
+    # 位置参数支持 "ip" 或 "user@ip"（<矿机9> 要 root，默认用户是 <SSH用户>）
+    if args.rigs:
+        targets = []
+        for spec in args.rigs:
+            if "@" in spec:
+                u, _, ip = spec.partition("@")
+                targets.append((ip, ip, u))
+            else:
+                targets.append((spec, spec, None))
+    else:
+        targets = DEFAULT_RIGS
     # 三元组 (名, ip, 用户) / 二元组 (名, ip) 都收
     targets = [(t[0], t[1], t[2] if len(t) > 2 else None) for t in targets]
     backup_tag = time.strftime("%Y%m%d-%H%M")
