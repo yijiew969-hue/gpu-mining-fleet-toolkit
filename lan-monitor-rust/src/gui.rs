@@ -1433,7 +1433,7 @@ impl MonitorApp {
         // 回传该机当前单卡覆盖 (gpu_*) 再改全局 (2026-12-27, 对应 Python 侧
         // 同款修复): queue_oc -> agent apply_oc 整份覆盖写 oc.conf, 不回传就
         // 把单卡槽位冲掉 (「面板操作后要补」的老坑, 两侧同犯)。
-        let (oc_gc, oc_gm, oc_gp, oc_gcap) = {
+        let (mut oc_gc, mut oc_gm, mut oc_gp, mut oc_gcap) = {
             let core = self.core.lock().unwrap_or_else(|e| e.into_inner());
             let oc = core.miner_snapshot_values(&key)
                 .map(|s| s.get("oc").cloned().unwrap_or(serde_json::Value::Null))
@@ -1442,6 +1442,24 @@ impl MonitorApp {
                 .unwrap_or("").to_string();
             (g("gpu_core"), g("gpu_mem"), g("gpu_power"), g("gpu_cap"))
         };
+        // **主面板这一项说了算**: 输入框留空 = 这一项不设; 填了值 = 以它为准。
+        // 否则 GPU_CAP 会一直压着全局 CAP —— 实测 <矿机6>: conf 里 CAP=4000 而
+        // GPU_CAP=2850, 面板预填的是生效值 2850, 用户把「核心上限」清空提交后
+        // CAP="" 但 GPU_CAP 被"保留"下来 → 矿工照收 --gpu-lcore 2850, 上限纹丝不动。
+        // 唯一例外: 单卡覆盖里**含逗号**的是逐卡明细(每张卡不同值), 那种才保留不动。
+        let blank = |s: &str| s.trim().is_empty();
+        let follow = |field: &str, per: &mut String| {
+            if blank(field) {
+                per.clear();
+            } else if !per.contains(',') {
+                // 单值或空 → 跟随主面板, 否则用户刚填的值会被旧的单值盖掉
+                *per = field.trim().to_string();
+            }
+        };
+        follow(&self.e_core, &mut oc_gc);
+        follow(&self.e_mem, &mut oc_gm);
+        follow(&self.e_power, &mut oc_gp);
+        follow(&self.e_cap, &mut oc_gcap);
         let res = {
             let mut core = self.core.lock().unwrap_or_else(|e| e.into_inner());
             core.queue_oc(
