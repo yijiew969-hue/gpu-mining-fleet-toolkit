@@ -53,6 +53,16 @@ cargo build --release
 - 拉取端口 **8790** (`IMGTOOL_PULL_PORT` 可改); 网段扫描 `IMGTOOL_SCAN_NETS` 可覆盖 (逗号分隔 CIDR)
 - `lanmon.exe --selftest` — 核心链路自检, 通过打印 `selftest OK`
 
+## 超频档位：热改 vs 下发 (2026-12-27 加)
+
+- **⚡热改** (单卡超频弹窗「应用 (只改这张卡·不重启)」): 走 peakminer `--api-control oc`
+  的运行时 profile —— 立即生效、不重启矿工, **但不持久: 矿工重启后回落 conf 档**。
+  热改生效期间主列表「当前超频」列显示**运行值** (gpu_*) 并带 ⚡热改 标记
+  (oc.source 含 "peakminer-API"); API 写限频 ~35-60s, 撞限频排队重放 (_OC_PENDING)。
+- **下发/含全局** (主面板「应用到所选矿机」或弹窗「应用 (含全局·重启矿工)」): 写
+  `/etc/imgtool-oc.conf` + 重启矿工 —— **持久化, 重启不丢**; 单卡覆盖 (gpu_*) 一并保留。
+- 判别当前哪档生效: 面板行 oc.source (「运行中矿工+覆盖文件+peakminer-API」= 含热改叠加)。
+
 ## 协议兼容 (矿机/外部脚本无感切换)
 
 - `POST /report` → `{"commands": [...]}` (重投语义/幂等标记与 Python 版逐条一致)

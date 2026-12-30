@@ -747,7 +747,7 @@ pub fn gpu_oc_window(ctx: &Context, app: &mut MonitorApp, open: &mut bool) {
         .show(ctx, |ui| {
             ui.label(
                 RichText::new(format!(
-                    "留空 = 该卡用上面的全局值; 填了 = 只对这一张卡生效。\n偏移 和 上限 可以同时填：先按偏移降电压，再按上限压频率，同频更省电。\n{global}"
+                    "留空 = 该卡用上面的全局值; 填了 = 只对这一张卡生效。\n偏移 和 上限 可以同时填：先按偏移降电压，再按上限压频率，同频更省电。\n⚡「应用 (只改这张卡·不重启)」= API 热改档：立即生效但不持久——矿工重启后回落 conf；主列表「当前超频」列显示运行值并带 ⚡热改 标记。\n　「应用 (含全局·重启矿工)」= 写入 conf 持久化，重启不丢。\n{global}"
                 ))
                 .color(pal.secondary)
                 .size(12.5),
@@ -845,7 +845,10 @@ pub fn gpu_oc_window(ctx: &Context, app: &mut MonitorApp, open: &mut bool) {
                 .iter()
                 .map(|it| format!("#{}", it.get("i").and_then(|v| v.as_i64()).unwrap_or(0)))
                 .collect();
-            app.log(&format!("已热改 {} → {name} (未重启矿工)", names.join(", ")));
+            app.log(&format!(
+                "已热改 {} → {name} (⚡热改档·未持久：未重启矿工, 但矿工重启后回落 conf；要持久走「应用 (含全局·重启矿工)」)",
+                names.join(", ")
+            ));
             *open = false;
         }
         2 | 3 => {

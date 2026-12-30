@@ -1436,19 +1436,19 @@ mod tests {
         let d = tmpdir("selftest");
         let mut core = MinerCore::new(Some(d.clone()));
         let report = sample_report();
-        core.handle_report(&report, "127.0.0.1").unwrap();
+        core.handle_report(&report, "127.0.0.1", true).unwrap();
         let rows = core.rows();
         assert_eq!(rows[0]["name"], "rig01");
         let gr = core.gpu_rows("<IP>");
         assert_eq!(gr[0]["temp"], 62);
         core.queue_oc("<IP>", "1200", "8500", "130", "", "", "", "", "", "", "", "")
             .unwrap();
-        let resp = core.handle_report(&report, "127.0.0.1").unwrap();
+        let resp = core.handle_report(&report, "127.0.0.1", true).unwrap();
         assert_eq!(resp["commands"][0]["core"], "1200");
         // 重投语义: 第 1 条状态包发出后不删除(标记 _sent), 第 2 条再发一次才删除
-        let resp2 = core.handle_report(&report, "127.0.0.1").unwrap();
+        let resp2 = core.handle_report(&report, "127.0.0.1", true).unwrap();
         assert_eq!(resp2["commands"][0]["core"], "1200");
-        let resp3 = core.handle_report(&report, "127.0.0.1").unwrap();
+        let resp3 = core.handle_report(&report, "127.0.0.1", true).unwrap();
         assert_eq!(resp3["commands"].as_array().unwrap().len(), 0);
         assert!(core.tail("<IP>", 400).contains("line2"));
         assert!(Path::new(&core.log_path("<IP>")).is_file());
@@ -1460,17 +1460,17 @@ mod tests {
         let d = tmpdir("incr");
         let mut core = MinerCore::new(Some(d.clone()));
         let mut report = sample_report();
-        core.handle_report(&report, "127.0.0.1").unwrap();
+        core.handle_report(&report, "127.0.0.1", true).unwrap();
         core.queue_reboot("<IP>", 3).unwrap();
         // 增量包 (heartbeat=false, 无 gpus) → 指令必须回空
         report["heartbeat"] = json!(false);
         report.as_object_mut().unwrap().remove("gpus");
-        let resp = core.handle_report(&report, "127.0.0.1").unwrap();
+        let resp = core.handle_report(&report, "127.0.0.1", true).unwrap();
         assert_eq!(resp["commands"].as_array().unwrap().len(), 0);
         // 状态包 → 指令发出且只发一次
-        let resp2 = core.handle_report(&sample_report(), "127.0.0.1").unwrap();
+        let resp2 = core.handle_report(&sample_report(), "127.0.0.1", true).unwrap();
         assert_eq!(resp2["commands"][0]["type"], "reboot");
-        let resp3 = core.handle_report(&sample_report(), "127.0.0.1").unwrap();
+        let resp3 = core.handle_report(&sample_report(), "127.0.0.1", true).unwrap();
         assert_eq!(resp3["commands"].as_array().unwrap().len(), 0);
         std::fs::remove_dir_all(&d).ok();
     }
@@ -1482,12 +1482,12 @@ mod tests {
         let mut core = MinerCore::new(Some(d.clone()));
         let mut r = sample_report();
         r.as_object_mut().unwrap().remove("ip");
-        core.handle_report(&r, "<IP>.5").unwrap(); // key = <IP>.5 (name 兜底不用)
+        core.handle_report(&r, "<IP>.5", true).unwrap(); // key = <IP>.5 (name 兜底不用)
         assert!(core.miners.contains_key("<IP>.5"));
         let mut r2 = sample_report();
         r2["mac"] = json!("<MAC>");
         r2.as_object_mut().unwrap().remove("ip");
-        core.handle_report(&r2, "<IP>.5").unwrap();
+        core.handle_report(&r2, "<IP>.5", true).unwrap();
         assert!(core.miners.contains_key("<MAC>"));
         assert!(!core.miners.contains_key("<IP>.5"));
         assert_eq!(core.miners["<MAC>"].migrated_from.as_deref(), Some("<IP>.5"));
@@ -1501,18 +1501,18 @@ mod tests {
         let mut r = sample_report();
         r["miner_uptime_s"] = json!(3600.0);
         r["sys_uptime_s"] = json!(86400.0);
-        core.handle_report(&r, "127.0.0.1").unwrap();
+        core.handle_report(&r, "127.0.0.1", true).unwrap();
         // 读数跳变 (变小但不足 300s) → 不算重启
         let mut r2 = sample_report();
         r2["miner_uptime_s"] = json!(3500.0);
         r2["sys_uptime_s"] = json!(86400.0);
-        core.handle_report(&r2, "127.0.0.1").unwrap();
+        core.handle_report(&r2, "127.0.0.1", true).unwrap();
         assert!(core.miners["<IP>"].restarts.is_empty());
         // 真重启 (掉 3000s, 系统没重启) → 记一次
         let mut r3 = sample_report();
         r3["miner_uptime_s"] = json!(50.0);
         r3["sys_uptime_s"] = json!(86400.0);
-        core.handle_report(&r3, "127.0.0.1").unwrap();
+        core.handle_report(&r3, "127.0.0.1", true).unwrap();
         assert_eq!(core.miners["<IP>"].restarts.len(), 1);
         std::fs::remove_dir_all(&d).ok();
     }
@@ -1521,10 +1521,10 @@ mod tests {
     fn test_partial_no_telemetry_overwrite() {
         let d = tmpdir("partial");
         let mut core = MinerCore::new(Some(d.clone()));
-        core.handle_report(&sample_report(), "127.0.0.1").unwrap();
+        core.handle_report(&sample_report(), "127.0.0.1", true).unwrap();
         // 增量包不能把算力/卡数冲掉
         let incr = json!({"name": "rig01", "ip": "<IP>", "heartbeat": false, "log": "more\n"});
-        core.handle_report(&incr, "127.0.0.1").unwrap();
+        core.handle_report(&incr, "127.0.0.1", true).unwrap();
         let m = &core.miners["<IP>"];
         assert_eq!(m.hashrate_hs, Some(4.5e7));
         assert_eq!(m.gpus.len(), 1);
@@ -1536,7 +1536,7 @@ mod tests {
     fn test_rename_validation() {
         let d = tmpdir("rename");
         let mut core = MinerCore::new(Some(d.clone()));
-        core.handle_report(&sample_report(), "127.0.0.1").unwrap();
+        core.handle_report(&sample_report(), "127.0.0.1", true).unwrap();
         assert!(core.queue_rename("<IP>", "", true, true).is_err());
         assert!(core.queue_rename("<IP>", "有中文", true, true).is_err());
         assert!(core.queue_rename("<IP>", "ok-name_1.2", true, true).is_ok());
@@ -1548,7 +1548,7 @@ mod tests {
     fn test_oc_validation() {
         let d = tmpdir("ocval");
         let mut core = MinerCore::new(Some(d.clone()));
-        core.handle_report(&sample_report(), "127.0.0.1").unwrap();
+        core.handle_report(&sample_report(), "127.0.0.1", true).unwrap();
         // 全空 → 拒绝
         assert!(core.queue_oc("<IP>", "", "", "", "", "", "", "", "", "", "", "").is_err());
         // 非整数 → 拒绝
@@ -1570,7 +1570,7 @@ mod tests {
         let mut core = MinerCore::new(Some(d.clone()));
         let mut r = sample_report();
         r["log"] = json!("x\n");
-        core.handle_report(&r, "127.0.0.1").unwrap();
+        core.handle_report(&r, "127.0.0.1", true).unwrap();
         let p = core.log_path("<IP>");
         assert!(p.ends_with("<IP>_rig01.log"));
         assert!(Path::new(&p).is_file());
@@ -1586,7 +1586,7 @@ mod tests {
     fn test_remove_drops_log() {
         let d = tmpdir("rm");
         let mut core = MinerCore::new(Some(d.clone()));
-        core.handle_report(&sample_report(), "127.0.0.1").unwrap();
+        core.handle_report(&sample_report(), "127.0.0.1", true).unwrap();
         let p = core.log_path("<IP>");
         assert!(core.remove("<IP>", true).is_some());
         assert!(!Path::new(&p).exists());
@@ -1604,7 +1604,7 @@ mod tests {
         r.as_object_mut().unwrap().remove("hashrate_hs");
         r.as_object_mut().unwrap().remove("hashrate_str");
         // 注册但立即判离线太慢 —— 直接构造: 上报一次后把 last_seen 拨老
-        core.handle_report(&r, "127.0.0.1").unwrap();
+        core.handle_report(&r, "127.0.0.1", true).unwrap();
         core.miners.get_mut("<IP>").unwrap().last_seen = now() - 100.0;
         let h1 = core.analyze_now("<IP>").unwrap();
         assert_eq!(h1.level, "bad"); // 心跳中断 100 秒 > DEAD_SEC
@@ -1621,7 +1621,7 @@ mod tests {
         let mut core = MinerCore::new(Some(d.clone()));
         let mut r = sample_report();
         r["identity"] = json!({"wallet": "prl1abc", "worker": "rig01", "host": "prl-us.kryptex.network"});
-        core.handle_report(&r, "127.0.0.1").unwrap();
+        core.handle_report(&r, "127.0.0.1", true).unwrap();
         let m = &core.miners["<IP>"];
         let ident = m.pool_ident.as_ref().unwrap();
         assert_eq!(ident.wallet, "prl1abc");

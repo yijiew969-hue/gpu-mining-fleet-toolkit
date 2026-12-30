@@ -333,7 +333,9 @@ fn shares_cell(sh: Option<&Value>) -> (String, bool) {
     (format!("{}/{}", side(s1, h1), side(s24, h24)), warn)
 }
 
-/// 当前超频单元格 (照抄 _tick 3111-3136)。返回 (文本, 惩罚是否生效)。
+/// 当前超频单元格 (照抄 _tick 3111-3136 + 2026-12-27 热改档可见性)。返回 (文本, 惩罚是否生效)。
+/// source 含 "peakminer-API" = 运行档来自单卡热改 (API 运行时 profile, 不持久):
+/// 本列改显运行值 (gpu_*) 并加 ⚡热改 标记; conf 档值看单卡超频弹窗/「含全局」下发。
 fn oc_cell(r: &Value) -> (String, bool) {
     let oc = r.get("oc").filter(|v| v.is_object());
     let gs = |k: &str| {
@@ -342,7 +344,22 @@ fn oc_cell(r: &Value) -> (String, bool) {
             .unwrap_or("")
             .to_string()
     };
-    let (core, mem, power) = (gs("core"), gs("mem"), gs("power"));
+    let hot = oc
+        .and_then(|o| o.get("source"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .contains("peakminer-API");
+    let blank = |s: &str| s.trim().trim_matches(',').is_empty();
+    // 热改档 → 显示运行时值 (gpu_*), 空槽回落 conf; 否则照旧显示 conf
+    let (core, mem, power) = if hot {
+        let pick = |rk: &str, ck: &str| {
+            let v = gs(rk);
+            if blank(&v) { gs(ck) } else { v }
+        };
+        (pick("gpu_core", "core"), pick("gpu_mem", "mem"), pick("gpu_power", "power"))
+    } else {
+        (gs("core"), gs("mem"), gs("power"))
+    };
     let mut parts: Vec<String> = Vec::new();
     if !core.is_empty() {
         parts.push(format!("核{core}"));
@@ -385,6 +402,9 @@ fn oc_cell(r: &Value) -> (String, bool) {
         .any(|k| !oc.and_then(|o| o.get(k)).and_then(|v| v.as_str()).unwrap_or("").trim_matches(',').is_empty());
     if single {
         oc_s.push_str(" ⚙单卡");
+    }
+    if hot {
+        oc_s.push_str(" ⚡热改");
     }
     if let Some(ver) = r
         .get("miner_version")
@@ -1482,7 +1502,7 @@ impl MonitorApp {
             return;
         }
         self.log(&format!(
-            "已下发超频指令 → {name} (约 5s 内生效；SRB 矿工偏移需等约 25s 才落到频率上)"
+            "已下发超频指令 → {name} (写入 conf·持久化, 重启不丢；约 5s 内生效；SRB 矿工偏移需等约 25s 才落到频率上)"
         ));
     }
 
@@ -1775,24 +1795,36 @@ impl eframe::App for MonitorApp {
                             section_header(ui, pal, "远程改名");
                             self.rename_panel(ui);
                         });
-                        // 右列: 矿工日志
+                        // 右列: 矿工日志 —— 高度可鼠标拖拽调节。
+                        // 原来写死 max_height(140.0) 且没有手柄, 日志一多只能滚动看,
+                        // 「那块地方太小」就是这么来的。egui::Resize 给一条拖拽边,
+                        // 尺寸按 id 记住(同一会话内跨面板切换保留)。
                         cols[1].vertical(|ui| {
                             section_header(ui, pal, "矿工日志 (自动存到本机 logs\\ 目录)");
-                            egui::Frame::default()
-                                .fill(pal.text_area)
-                                .stroke(egui::Stroke::new(1.0, pal.border))
-                                .rounding(egui::Rounding::same(4.0))
+                            egui::Resize::default()
+                                .id(egui::Id::new("miner_log_h"))
+                                .default_height(320.0)
+                                .min_height(120.0)
+                                .max_height(1400.0)
                                 .show(ui, |ui| {
-                                    egui::ScrollArea::vertical()
-                                        .stick_to_bottom(true)
-                                        .max_height(140.0)
+                                    egui::Frame::default()
+                                        .fill(pal.text_area)
+                                        .stroke(egui::Stroke::new(1.0, pal.border))
+                                        .rounding(egui::Rounding::same(4.0))
                                         .show(ui, |ui| {
-                                            ui.add(
-                                                egui::Label::new(
-                                                    RichText::new(&self.miner_log).monospace(),
-                                                )
-                                                .wrap(),
-                                            );
+                                            // 跟着 Resize 给的高度走, 别再用固定值
+                                            let h = (ui.available_height() - 10.0).max(60.0);
+                                            egui::ScrollArea::vertical()
+                                                .stick_to_bottom(true)
+                                                .max_height(h)
+                                                .show(ui, |ui| {
+                                                    ui.add(
+                                                        egui::Label::new(
+                                                            RichText::new(&self.miner_log).monospace(),
+                                                        )
+                                                        .wrap(),
+                                                    );
+                                                });
                                         });
                                 });
                         });
