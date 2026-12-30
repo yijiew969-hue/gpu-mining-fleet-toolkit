@@ -1218,6 +1218,7 @@ impl MinerCore {
             gpus: &m.gpus,
             links: &m.links,
             driver: &m.driver,
+            oc: &m.oc,
             restarts: &m.restarts,
             sys_uptime_s: m.sys_uptime_s,
             cpu_temp: m.cpu_temp,

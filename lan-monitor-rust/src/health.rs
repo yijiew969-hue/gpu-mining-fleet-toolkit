@@ -317,6 +317,10 @@ pub struct AnalyzeInput<'a> {
     pub gpus: &'a [Value],
     pub links: &'a [Value],
     pub driver: &'a Value,
+    /// 超频配置。用来数「配置里预期有几张卡」——`oc.gpu_core` / `oc.gpu_cap`
+    /// 是逗号分隔的逐卡列表, 列表长度就是装机时告诉面板的卡数。
+    /// <矿机2> 那次: 配了 5 个值但 nvidia-smi 认 0 张, 只看 driver 是发现不了的。
+    pub oc: &'a Value,
     pub restarts: &'a [f64],
     pub sys_uptime_s: Option<f64>,
     pub cpu_temp: Option<f64>,
@@ -562,6 +566,52 @@ gpu-install.log)",
                     "PCI 上有 {expect} 张卡, 驱动只认出 {g} 张 (差 {} 张) —— \
 常见是 MMIO 不足(需 pci=realloc=on 并重启)或 riser 接触不良",
                     expect - g
+                ));
+            }
+        }
+    }
+
+    // --- 三方卡数对照: 配置预期 vs PCI 枚举 vs nvidia-smi 认出 ---
+    // 上面那段比的是 driver.gpus(PCI 视角), 会漏掉「PCI 看得见但驱动认不出」
+    // 这一档。实测 <矿机2> 换卡后: 配了 5 个逐卡值, 但 pci_nv=2(只 1 张上总线),
+    // 而那 1 张 RmInitAdapter 失败 → nvidia-smi -L = "No devices found" → 行数据
+    // gpus=0。三段数字各指不同故障, 光看面板的「0 张」分不出来。
+    {
+        // `nv` 只在上面那个 if-let 里有效, 这里从原始 json 重算一次
+        let pci_cards = drv
+            .as_object()
+            .and_then(|o| o.get("pci_nv"))
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0)
+            / 2;
+        let smi_cards = m.gpus.len() as i64;
+        // 配置里有几张卡: gpu_core / gpu_cap 是逗号分隔的逐卡列表, 取最长的
+        let cfg_cards = ["gpu_core", "gpu_cap"]
+            .iter()
+            .filter_map(|k| m.oc.get(*k).and_then(|v| v.as_str()))
+            .map(|s| s.split(',').filter(|x| !x.trim().is_empty()).count())
+            .max()
+            .unwrap_or(0) as i64;
+
+        if cfg_cards > 0 && smi_cards < cfg_cards {
+            let diff = cfg_cards - smi_cards;
+            if pci_cards == 0 {
+                reasons_bad.push(format!(
+                    "配置里预期 {cfg_cards} 张卡, 但 PCI 总线上一张都没枚举到 \
+(差 {diff}) —— 先查硬件: 卡是否插到底 / riser 供电 / BIOS 的 Above 4G Decoding",
+                ));
+            } else if pci_cards < cfg_cards {
+                reasons_bad.push(format!(
+                    "配置里预期 {cfg_cards} 张卡, PCI 总线只枚举到 {pci_cards} 张 \
+(有 {} 张连总线都没上), nvidia-smi 认出 {smi_cards} 张 —— 没上总线的那几张查 \
+插槽/供电/riser; 上了的那几张查 dmesg 的 NVRM 报错",
+                    cfg_cards - pci_cards,
+                ));
+            } else {
+                reasons_bad.push(format!(
+                    "PCI 总线枚举到 {pci_cards} 张, 但 nvidia-smi 只认出 {smi_cards} 张 \
+(差 {diff}) —— 是「上了总线但驱动没认起来」(RmInitAdapter 失败), 常见于 BAR1/MMIO \
+地址窗口不够(大 BAR 卡多张时尤其); 查 dmesg 里的 NVRM / bar1 报错",
                 ));
             }
         }
